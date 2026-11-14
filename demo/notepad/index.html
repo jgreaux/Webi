@@ -1,0 +1,8 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Bloc-notes</title><link rel="manifest" href="manifest.webmanifest"><script src="./webdesk-local.js"></script><style>
+:root{color-scheme:light dark;font:16px system-ui;background:light-dark(#faf9f6,#1c1d22);color:light-dark(#20232b,#eee)}body{max-width:850px;margin:6vh auto;padding:24px}header{display:flex;align-items:center;gap:20px}h1{flex:1;font-size:28px}textarea{box-sizing:border-box;width:100%;height:60vh;resize:vertical;border:1px solid #8886;border-radius:12px;padding:20px;font:17px/1.7 ui-monospace,monospace;background:light-dark(white,#25272e);color:inherit}button{background:#4063e8;color:white;border:0;border-radius:8px;padding:12px 20px;font:inherit}#status{min-height:1.5em}button:focus-visible,textarea:focus-visible{outline:3px solid #7194ff}
+</style><header><h1>Bloc-notes</h1><button id="save">Enregistrer</button></header><p>Votre espace personnel. Les notes restent disponibles après fermeture et mise à jour.</p><textarea id="text" aria-label="Vos notes" placeholder="Écrivez quelque chose…"></textarea><p id="status" role="status"></p><script>
+const text=document.querySelector('#text'),status=document.querySelector('#status');
+(async()=>{try{if(await webdesk.fs.exists('notes.txt'))text.value=await webdesk.fs.readFile('notes.txt');}catch(e){status.textContent=e.message;}})();
+document.querySelector('#save').onclick=async()=>{try{await webdesk.fs.writeFile('notes.txt',text.value);status.textContent='Notes enregistrées.';}catch(e){status.textContent=e.message;}};
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='s'){e.preventDefault();document.querySelector('#save').click();}});
+</script></html>

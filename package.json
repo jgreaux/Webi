@@ -1,0 +1,1 @@
+{"name":"webdesk-api-tests","private":true,"type":"module","scripts":{"build:local":"node scripts/build-local.mjs","test":"node --test tests/browser.test.mjs"},"devDependencies":{"fake-indexeddb":"^6.2.4"}}

@@ -1,0 +1,23 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><script src="/webdesk-local.js" data-webdesk-app="webdesk-wk-smoke"></script><script>
+(async()=>{
+ // This bypasses every JavaScript wrapper and must be rejected in native code.
+ window.webkit.messageHandlers.ipc.postMessage(JSON.stringify({action:'__iframe_probe'}));
+ const check=(ok,m)=>{if(!ok)throw Error(m);};
+ try {
+  check(webdesk.version===2,'version autonome');
+  await webdesk.fs.writeFile('a/note.txt','bonjour');
+  check(await webdesk.fs.readFile('a/note.txt')==='bonjour','IndexedDB fichiers');
+  check(!(await webdesk.source.exists('a/note.txt')),'espaces distincts');
+  await webdesk.db.set('c','a',{v:1});
+  check((await webdesk.db.get('c','a')).v===1,'IndexedDB documents');
+  check((await webdesk.db.list())[0]==='c','collections');
+  check(await webdesk.source.readFile('fixture.txt')==='fixture HTTP','cache source');
+  check((await webdesk.source.readDirectory())[0].name==='fixture.txt','liste source');
+  await webdesk.source.writeFile('fixture.txt','virtuel');
+  check(await webdesk.source.readFile('fixture.txt')==='virtuel','source virtuelle');
+  check(await (await fetch('fixture.txt')).text()==='fixture HTTP','serveur intact');
+  let rejected=false;try{await webdesk.db.list(undefined);}catch{rejected=true;}check(rejected,'list(undefined)');
+  parent.postMessage({type:'webdesk-browser-smoke',ok:true},'*');
+ }catch(e){parent.postMessage({type:'webdesk-browser-smoke',ok:false,error:e.message},'*');}
+})();
+</script></html>
