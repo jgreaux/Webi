@@ -2963,6 +2963,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "directories",
+ "gtk",
  "mime_guess",
  "muda",
  "objc2",
@@ -2977,6 +2978,7 @@ dependencies = [
  "thiserror 2.0.21",
  "url",
  "uuid",
+ "webkit2gtk",
  "wry",
 ]
 

@@ -49,6 +49,7 @@ default = [
     "x11",
 ]
 devtools = []
+v2_42 = ["webkit2gtk/v2_42"]
 linux-body = [
     "webkit2gtk/v2_40",
     "os-webview",

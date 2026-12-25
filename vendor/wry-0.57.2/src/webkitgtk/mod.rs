@@ -60,7 +60,7 @@ use crate::{
   web_context::WebContext,
 };
 
-use self::web_context::WebContextExt;
+pub use self::web_context::WebContextExt;
 
 const WEBVIEW_ID: &str = "webview_id";
 
@@ -349,7 +349,21 @@ impl InnerWebView {
 
     // Initialize message handler
     if ipc_enabled {
-      w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { window.webkit.messageHandlers['ipc'].postMessage(x) } }) })", true)?;
+      // WebKitGTK's script-message signal has no originating-frame metadata.
+      // Never register the native handler in the page world: every iframe could
+      // otherwise call it, with its message incorrectly attributed to the top URI.
+      // A main-frame-only isolated-world script forwards events on this document.
+      // Same-origin children have the usual ability to script their parent, but
+      // cannot invoke the native handler directly from their own frame.
+      let manager = w.webview.user_content_manager().expect("UserContentManager");
+      manager.add_script(&UserScript::for_world(
+        "document.addEventListener('__wry_main_ipc', function(e) { if (e.target === document && typeof e.detail === 'string') window.webkit.messageHandlers.ipc.postMessage(e.detail); });",
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        "wry-main-frame-ipc",
+        &[], &[],
+      ));
+      w.init("Object.defineProperty(window, 'ipc', { value: Object.freeze({ postMessage: function(x) { document.dispatchEvent(new CustomEvent('__wry_main_ipc', {detail: String(x)})); } }) })", true)?;
     }
 
     // Initialize scripts
@@ -735,11 +749,13 @@ impl InnerWebView {
       .expect("WebView does not have UserContentManager");
 
     // Connect before registering as recommended by the docs
-    manager.connect_script_message_received(None, move |_m, msg| {
+    // Do not form manager -> callback -> webview -> manager reference cycles.
+    let weak_webview = webview.downgrade();
+    manager.connect_script_message_received(Some("ipc"), move |_m, msg| {
       #[cfg(feature = "tracing")]
       let _span = tracing::info_span!(parent: None, "wry::ipc::handle").entered();
 
-      if let Some(js) = msg.js_value() {
+      if let (Some(webview), Some(js)) = (weak_webview.upgrade(), msg.js_value()) {
         let uri = webview.uri().map(|u| u.to_string()).unwrap_or_default();
         match Request::builder().uri(uri).body(js.to_string()) {
           Ok(request) => ipc_handler(request),
@@ -752,7 +768,7 @@ impl InnerWebView {
     });
 
     // Register the handler we just connected
-    manager.register_script_message_handler("ipc");
+    manager.register_script_message_handler_in_world("ipc", "wry-main-frame-ipc");
   }
 
   #[cfg(any(debug_assertions, feature = "devtools"))]

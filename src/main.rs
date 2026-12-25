@@ -1,8 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#[cfg(not(target_os = "macos"))]
-compile_error!(
-    "Le cœur Rust est portable ; le lanceur sécurisé est actuellement validé et activé uniquement sur macOS 14+. Voir README."
-);
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+compile_error!("Le lanceur prend en charge macOS 14+ et Linux avec WebKitGTK.");
 mod webviews;
 use muda::{
     Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
@@ -28,7 +26,9 @@ use webdesk::{
     error::{Result, invalid},
     library::{Catalogue, Library},
 };
-use wry::{NewWindowResponse, WebView, WebViewBuilder, WebViewExtDarwin};
+#[cfg(target_os = "macos")]
+use wry::WebViewExtDarwin;
+use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 enum Event {
     Ui(Value),
@@ -45,8 +45,15 @@ enum Event {
         reply: Reply,
     },
     DeleteStore(Uuid),
+    #[cfg(target_os = "macos")]
     RemoveStore(Uuid),
     StoreRemoved(Uuid, Option<String>),
+    #[cfg(target_os = "linux")]
+    LinuxStoreCleared(Uuid, Option<String>),
+    #[cfg(target_os = "linux")]
+    LinuxShutdownReady(Option<String>),
+    #[cfg(target_os = "linux")]
+    LinuxShutdownTimeout,
     Retired(Uuid),
     SmokeComplete(bool),
     SmokeInspectorCheck,
@@ -79,19 +86,32 @@ fn parse_id(v: &Value) -> Result<Uuid> {
         .and_then(|s| Uuid::parse_str(s).map_err(|_| invalid("UUID invalide")))
 }
 fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    {
+        let args: Vec<_> = std::env::args_os().collect();
+        if let Some(mode) = args.get(1).and_then(|s| s.to_str())
+            && matches!(mode, "--smoke-profile-write" | "--smoke-profile-read")
+        {
+            let path = args.get(2).ok_or("Dossier temporaire de test requis")?;
+            return webviews::profile_smoke(std::path::Path::new(path), mode.ends_with("write"));
+        }
+    }
     // Never silently fall back to a shared WKWebsiteDataStore on older macOS.
-    let os = std::process::Command::new("/usr/bin/sw_vers")
-        .arg("-productVersion")
-        .output()?;
-    let major = String::from_utf8_lossy(&os.stdout)
-        .split('.')
-        .next()
-        .unwrap_or("0")
-        .parse::<u32>()?;
-    if major < 14 {
-        return Err(
-            "WebDesk exige macOS 14 ou ultérieur pour isoler les données navigateur".into(),
-        );
+    #[cfg(target_os = "macos")]
+    {
+        let os = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()?;
+        let major = String::from_utf8_lossy(&os.stdout)
+            .split('.')
+            .next()
+            .unwrap_or("0")
+            .parse::<u32>()?;
+        if major < 14 {
+            return Err(
+                "WebDesk exige macOS 14 ou ultérieur pour isoler les données navigateur".into(),
+            );
+        }
     }
     let smoke = std::env::args().any(|s| s == "--smoke-test");
     let smoke_dir = if smoke {
@@ -109,7 +129,8 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(root);
     let mut library = Library::load(root.clone())?;
     let initial = library.catalogue.clone();
-    let event_loop = EventLoopBuilder::<Event>::with_user_event().build();
+    #[allow(unused_mut)]
+    let mut event_loop = EventLoopBuilder::<Event>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let worker_proxy = proxy.clone();
     if smoke {
@@ -129,7 +150,7 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         session,
                         uri,
                         responder,
-                    } => objc2::rc::autoreleasepool(|_| {
+                    } => webviews::autoreleasepool(|| {
                         responder.respond(webviews::resource(&session, &uri))
                     }),
                     Job::Api {
@@ -280,6 +301,7 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .with_min_inner_size(tao::dpi::LogicalSize::new(700., 480.))
         .build(&event_loop)?;
     let menu = Menu::new();
+    #[cfg(target_os = "macos")]
     let app_menu = Submenu::with_items(
         "WebDesk",
         true,
@@ -288,6 +310,14 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             &PredefinedMenuItem::quit(Some("Quitter WebDesk")),
         ],
     )?;
+    #[cfg(target_os = "linux")]
+    let quit = MenuItem::new(
+        "Quitter WebDesk",
+        true,
+        Some(Accelerator::new(Modifiers::CONTROL, Code::KeyQ)),
+    );
+    #[cfg(target_os = "linux")]
+    let app_menu = Submenu::with_items("WebDesk", true, &[&quit])?;
     let edit = Submenu::with_items(
         "Édition",
         true,
@@ -304,7 +334,14 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let reveal = MenuItem::new(
         "Afficher la bibliothèque",
         true,
-        Some(Accelerator::new(Modifiers::META, Code::KeyB)),
+        Some(Accelerator::new(
+            if cfg!(target_os = "macos") {
+                Modifiers::META
+            } else {
+                Modifiers::CONTROL
+            },
+            Code::KeyB,
+        )),
     );
     let view_menu = Submenu::with_items(
         "Présentation",
@@ -315,31 +352,50 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         ],
     )?;
     menu.append_items(&[&app_menu, &edit, &view_menu])?;
+    #[cfg(target_os = "macos")]
     menu.init_for_nsapp();
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::unix::WindowExtUnix;
+        menu.init_for_gtk_window(window.gtk_window(), window.default_vbox())?;
+    }
+    webviews::prepare_container(&window);
     let menu_proxy = proxy.clone();
     let reveal_id = reveal.id().clone();
+    #[cfg(target_os = "linux")]
+    let quit_id = quit.id().clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         if event.id == reveal_id {
             let _ = menu_proxy.send_event(Event::Ui(json!({"action":"expand"})));
+        }
+        #[cfg(target_os = "linux")]
+        if event.id == quit_id {
+            let _ = menu_proxy.send_event(Event::Ui(json!({"action":"quit"})));
         }
     }));
     let ui_proxy = proxy.clone();
     let html = include_str!("../assets/ui.html")
         .replace("__GUIDE__", include_str!("../assets/guide.html"));
-    let ui = WebViewBuilder::new()
+    let ui_builder = WebViewBuilder::new()
         .with_bounds(webviews::bounds(&window, 0.))
         .with_incognito(true)
         .with_navigation_handler(move |u| {
             u == "webdesk-ui://localhost/"
                 || u == "webdesk-ui://localhost"
                 || (smoke && u == "webdesk-ui://localhost/browser-smoke.html")
+                || (smoke && u == "about:srcdoc")
         })
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_custom_protocol("webdesk-ui".into(), move |_, request| {
             let (mime, body) = match request.uri().path() {
                 "/browser-smoke.html" if smoke => (
                     "text/html; charset=utf-8",
-                    include_bytes!("../assets/browser-smoke.html").to_vec(),
+                    include_str!("../assets/browser-smoke.html")
+                        .replace(
+                            "window.webkit.messageHandlers.ipc.postMessage",
+                            "window.webkit?.messageHandlers?.ipc?.postMessage",
+                        )
+                        .into_bytes(),
                 ),
                 "/webdesk-local.js" if smoke => (
                     "text/javascript",
@@ -360,8 +416,9 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 let _ = ui_proxy.send_event(Event::Ui(v));
             }
         })
-        .with_url("webdesk-ui://localhost/")
-        .build_as_child(&window)?;
+        .with_url("webdesk-ui://localhost/");
+    let ui = webviews::build_child(ui_builder, &window)?;
+    let mut profiles = webviews::Profiles::default();
     let mut catalogue = initial;
     let mut opened: HashMap<Uuid, webviews::Instance> = HashMap::new();
     let mut retiring: HashMap<Uuid, webviews::Instance> = HashMap::new();
@@ -369,6 +426,8 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut smoke_inspector_checked = false;
     let mut smoke_first = None;
     let mut smoke_second = None;
+    let mut browser_smoke_ok = false;
+    let mut cross_frame_smoke_ok = false;
     let mut busy = HashSet::new();
     let mut deletion_attempts: HashMap<Uuid, u32> = HashMap::new();
     let mut active = None;
@@ -390,6 +449,12 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let notify = |ui: &WebView, s: &str| {
         let _ = ui.evaluate_script(&format!("message({})", json!(s)));
     };
+    #[cfg(target_os = "linux")]
+    let mut shutdown_exit = None;
+    #[cfg(target_os = "linux")]
+    let mut shutdown_waiting = false;
+    #[cfg(target_os = "linux")]
+    let mut shutdown_complete = false;
     let mut handle_event = move |event: TaoEvent<'_, Event>,
                                  _: &tao::event_loop::EventLoopWindowTarget<Event>,
                                  control: &mut ControlFlow| {
@@ -405,10 +470,13 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                for a in opened.values() {
-                    a.session.close();
+                #[cfg(target_os = "macos")]
+                {
+                    for app in opened.values() {
+                        app.session.close();
+                    }
+                    opened.clear();
                 }
-                opened.clear();
                 *control = ControlFlow::Exit;
             }
             TaoEvent::WindowEvent {
@@ -421,6 +489,23 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             } => {
                 let _ = ui.set_bounds(webviews::bounds(&window, 0.));
                 layout = true;
+            }
+            #[cfg(target_os = "linux")]
+            TaoEvent::UserEvent(Event::LinuxShutdownTimeout) => {
+                if shutdown_exit.is_some() && !shutdown_complete {
+                    eprintln!("WebKit shutdown: acquittement natif absent après 15 secondes");
+                    shutdown_complete = true;
+                    *control = ControlFlow::ExitWithCode(1);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            TaoEvent::UserEvent(Event::LinuxShutdownReady(error)) => {
+                shutdown_complete = true;
+                if let Some(error) = error {
+                    eprintln!("WebKit shutdown: {error}");
+                    shutdown_exit = Some(1);
+                }
+                *control = ControlFlow::ExitWithCode(shutdown_exit.unwrap_or(0));
             }
             TaoEvent::UserEvent(Event::Retired(generation)) => {
                 retiring.remove(&generation);
@@ -529,6 +614,9 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             TaoEvent::UserEvent(Event::DeleteStore(id)) => {
                 let p = proxy.clone();
+                #[cfg(target_os = "linux")]
+                profiles.remove(&root, id, p);
+                #[cfg(target_os = "macos")]
                 if let Err(e) = WebView::fetch_data_store_identifiers(move |stores| {
                     let event = if stores.contains(id.as_bytes()) {
                         Event::RemoveStore(id)
@@ -540,6 +628,7 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     let _ = proxy.send_event(Event::StoreRemoved(id, Some(e.to_string())));
                 }
             }
+            #[cfg(target_os = "macos")]
             TaoEvent::UserEvent(Event::RemoveStore(id)) => {
                 let p = proxy.clone();
                 WebView::remove_data_store(id.as_bytes(), move |r| {
@@ -578,6 +667,16 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            #[cfg(target_os = "linux")]
+            TaoEvent::UserEvent(Event::LinuxStoreCleared(id, error)) => {
+                let error = error.or_else(|| {
+                    profiles
+                        .finish_remove(&root, id)
+                        .err()
+                        .map(|e| e.to_string())
+                });
+                let _ = proxy.send_event(Event::StoreRemoved(id, error));
+            }
             TaoEvent::UserEvent(Event::Done {
                 action,
                 id,
@@ -615,6 +714,15 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         let p = proxy.clone();
                         let ids = [smoke_first, smoke_second];
 
+                        #[cfg(target_os = "linux")]
+                        {
+                            let profiles_ok = ids
+                                .into_iter()
+                                .flatten()
+                                .all(|id| !webviews::profile_path(&root, id).exists());
+                            let _ = p.send_event(Event::SmokeExit(disk_ok && profiles_ok));
+                        }
+                        #[cfg(target_os = "macos")]
                         if let Err(e) = WebView::fetch_data_store_identifiers(move |stores| {
                             let profiles_ok = ids
                                 .into_iter()
@@ -651,10 +759,21 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 let id = parse_id(&v).ok();
 
                 match action {
+                    "quit" => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            for app in opened.values() {
+                                app.session.close();
+                            }
+                            opened.clear();
+                        }
+                        *control = ControlFlow::Exit;
+                    }
                     "ready" => {
                         render(&ui, &catalogue, &opened, active, guide, expanded);
                         if smoke {
                             let _=ui.evaluate_script("window.addEventListener('message',e=>{if(e.data?.type==='webdesk-browser-smoke')window.ipc.postMessage(JSON.stringify({action:'__browser_complete',...e.data}));});const f=document.createElement('iframe');f.hidden=true;f.src='/browser-smoke.html';document.body.append(f);");
+                            let _ = ui.evaluate_script(r#"window.addEventListener('message',e=>{if(e.data?.type==='webdesk-cross-frame-smoke')window.ipc.postMessage(JSON.stringify({action:'__cross_frame_complete'}));});const cross=document.createElement('iframe');cross.hidden=true;cross.sandbox='allow-scripts';cross.srcdoc=`<script>const probe=JSON.stringify({action:'__iframe_probe'});try{window.webkit?.messageHandlers?.ipc?.postMessage(probe);}catch{}try{window.ipc?.postMessage(probe);}catch{}document.dispatchEvent(new CustomEvent('__wry_main_ipc',{detail:probe}));parent.postMessage({type:'webdesk-cross-frame-smoke'},'*');<\/script>`;document.body.append(cross);"#);
                         }
                     }
                     "__iframe_probe" if smoke => {
@@ -664,10 +783,20 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     "__browser_complete" if smoke => {
                         if v["ok"] == true {
                             println!("BROWSER_WK: PASS; NATIVE_IFRAME: PASS");
-                            let _ = proxy.send_event(Event::Ui(json!({"action":"demo"})));
+                            browser_smoke_ok = true;
+                            if cross_frame_smoke_ok {
+                                let _ = proxy.send_event(Event::Ui(json!({"action":"demo"})));
+                            }
                         } else {
                             println!("BROWSER_WK: FAIL {v}");
                             *control = ControlFlow::ExitWithCode(1);
+                        }
+                    }
+                    "__cross_frame_complete" if smoke => {
+                        println!("NATIVE_CROSS_ORIGIN_IFRAME: PASS");
+                        cross_frame_smoke_ok = true;
+                        if browser_smoke_ok {
+                            let _ = proxy.send_event(Event::Ui(json!({"action":"demo"})));
                         }
                     }
 
@@ -686,6 +815,7 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                                         &window,
                                         a,
                                         &root,
+                                        &mut profiles,
                                         260.,
                                         tx.clone(),
                                         proxy.clone(),
@@ -827,6 +957,29 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 );
             }
         }
+        #[cfg(target_os = "linux")]
+        if !shutdown_complete {
+            if let ControlFlow::ExitWithCode(code) = *control {
+                if shutdown_exit.is_none() {
+                    let timeout_proxy = proxy.clone();
+                    thread::spawn(move || {
+                        thread::sleep(std::time::Duration::from_secs(15));
+                        let _ = timeout_proxy.send_event(Event::LinuxShutdownTimeout);
+                    });
+                }
+                shutdown_exit.get_or_insert(code);
+                for id in opened.keys().copied().collect::<Vec<_>>() {
+                    close(&mut opened, &mut retiring, id);
+                }
+            }
+            if shutdown_exit.is_some() {
+                *control = ControlFlow::Wait;
+                if retiring.is_empty() && !shutdown_waiting {
+                    shutdown_waiting = true;
+                    profiles.shutdown_barrier(proxy.clone());
+                }
+            }
+        }
         if layout {
             let left = if catalogue.pinned || expanded || inspecting || active.is_none() || guide {
                 260.
@@ -843,8 +996,23 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
         }
     };
+    #[cfg(target_os = "linux")]
+    {
+        use tao::platform::run_return::EventLoopExtRunReturn;
+        let code = event_loop.run_return(|event, target, control| {
+            webviews::autoreleasepool(|| handle_event(event, target, control))
+        });
+        // Tao::run exits the process without dropping its captured WebViews.
+        // run_return lets the real application release profiles and GTK objects.
+        drop(handle_event);
+        if code != 0 {
+            return Err(format!("Arrêt de WebDesk avec le code {code}").into());
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
     event_loop.run(move |event, target, control| {
-        objc2::rc::autoreleasepool(|_| handle_event(event, target, control))
+        webviews::autoreleasepool(|| handle_event(event, target, control))
     });
 }
 
@@ -867,9 +1035,13 @@ fn close(
 fn main() {
     if let Err(e) = run() {
         eprintln!("WebDesk : {e}");
+        if std::env::args().any(|arg| arg.starts_with("--smoke-")) {
+            std::process::exit(1);
+        }
         rfd::MessageDialog::new()
             .set_title("WebDesk — Erreur")
             .set_description(e.to_string())
             .show();
+        std::process::exit(1);
     }
 }

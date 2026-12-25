@@ -410,6 +410,8 @@ pub use http;
 pub use permissions::{PermissionKind, PermissionResponse};
 pub use proxy::{ProxyConfig, ProxyEndpoint};
 pub use web_context::WebContext;
+#[cfg(gtk)]
+pub use webkitgtk::WebContextExt;
 
 #[cfg(target_os = "ios")]
 pub type InputAccessoryViewBuilder =
@@ -2038,7 +2040,7 @@ pub trait WebViewBuilderExtUnix<'a> {
   /// # Panics:
   ///
   /// - Panics if [`gtk::init`] was not called in this thread.
-  fn build_gtk<W>(self, widget: &'a W) -> Result<WebView>
+  fn build_gtk<W>(self, widget: &W) -> Result<WebView>
   where
     W: gtk::prelude::IsA<gtk::Container>;
 
@@ -2058,7 +2060,7 @@ pub trait WebViewBuilderExtUnix<'a> {
   target_os = "openbsd",
 ))]
 impl<'a> WebViewBuilderExtUnix<'a> for WebViewBuilder<'a> {
-  fn build_gtk<W>(self, widget: &'a W) -> Result<WebView>
+  fn build_gtk<W>(self, widget: &W) -> Result<WebView>
   where
     W: gtk::prelude::IsA<gtk::Container>,
   {
