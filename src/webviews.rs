@@ -10,6 +10,131 @@ use webdesk::{
     library::App,
 };
 use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
+
+// Object URLs are scoped to one application and must never become documents.
+fn local_blob_url(uri: &str, origin: &str) -> bool {
+    uri.strip_prefix(&format!("blob:{origin}/"))
+        .is_some_and(|token| Uuid::parse_str(token).is_ok())
+}
+
+#[cfg(target_os = "linux")]
+fn blob_download_script(origin: &str) -> String {
+    format!(
+        r#"(()=>{{
+    const origin={};
+    if(window!==window.top||!location.href.startsWith(origin+'/'))return;
+    const send=window.ipc.postMessage.bind(window.ipc);
+    addEventListener('click',event=>{{
+        const link=event.target.closest?.('a[download]');
+        if(!(link instanceof HTMLAnchorElement)||!link.href.startsWith('blob:'+origin+'/'))return;
+        event.preventDefault();
+        send(JSON.stringify({{__webdeskDownload:{{uri:link.href,name:link.download}}}}));
+    }},true);
+    }})();"#,
+        serde_json::to_string(origin).expect("origin string")
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Default)]
+struct NativeDownloads {
+    view: std::rc::Rc<std::cell::RefCell<Option<gtk::glib::WeakRef<webkit2gtk::WebView>>>>,
+    names: std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>,
+}
+
+#[cfg(target_os = "linux")]
+impl NativeDownloads {
+    // Private transport for an existing <a download>, not a filesystem API.
+    fn request(&self, origin: &str, body: &str, session: &Session) -> bool {
+        #[derive(serde::Deserialize)]
+        struct Message {
+            #[serde(rename = "__webdeskDownload")]
+            download: Download,
+        }
+        #[derive(serde::Deserialize)]
+        struct Download {
+            uri: String,
+            name: String,
+        }
+        let Ok(Message { download }) = serde_json::from_str::<Message>(body) else {
+            return false;
+        };
+        if !session.active.load(std::sync::atomic::Ordering::SeqCst)
+            || !bridge::authorized(origin, &session.origin)
+            || !local_blob_url(&download.uri, &session.origin)
+            || self.names.borrow().len() >= 16
+        {
+            return true;
+        }
+        let name = if download.name.is_empty()
+            || download.name.len() > 255
+            || download.name.contains(['/', '\\', ':'])
+            || download.name.chars().any(char::is_control)
+            || matches!(download.name.as_str(), "." | "..")
+        {
+            "export.bin".into()
+        } else {
+            download.name
+        };
+        self.names.borrow_mut().insert(download.uri.clone(), name);
+        download_blob_navigation(&download.uri, &session.origin, &self.view);
+        true
+    }
+
+    fn suggest_name(&self, uri: &str, destination: &mut PathBuf) {
+        if let Some(name) = self.names.borrow_mut().remove(uri) {
+            destination.set_file_name(name);
+        } else if destination.extension().is_none() {
+            destination.set_file_name("export.bin");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn download_blob_navigation(
+    uri: &str,
+    origin: &str,
+    view: &std::cell::RefCell<Option<gtk::glib::WeakRef<webkit2gtk::WebView>>>,
+) -> bool {
+    use webkit2gtk::WebViewExt;
+    if !local_blob_url(uri, origin) {
+        return false;
+    }
+    if let Some(view) = view.borrow().as_ref().and_then(|v| v.upgrade())
+        && view
+            .uri()
+            .is_some_and(|uri| bridge::authorized(&uri, origin))
+    {
+        // Download explicitly, but never allow Blob navigation.
+        view.download_uri(uri);
+    }
+    true
+}
+
+fn save_blob(session: &Session, uri: &str, destination: &mut PathBuf) -> bool {
+    use std::sync::atomic::Ordering;
+    if !session.active.load(Ordering::SeqCst) || !local_blob_url(uri, &session.origin) {
+        return false;
+    }
+    let name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("export.bin");
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Enregistrer le fichier exporté")
+        .set_file_name(name)
+        .save_file()
+    else {
+        return false;
+    };
+    // A native dialog can run a nested event loop. Revocation still wins.
+    if !session.active.load(Ordering::SeqCst) {
+        return false;
+    }
+    *destination = path;
+    true
+}
+
 #[cfg(target_os = "macos")]
 use wry::{WebViewBuilderExtDarwin, WebViewExtMacOS};
 #[cfg(target_os = "linux")]
@@ -216,6 +341,15 @@ pub fn open(
     let protocol = session.clone();
     let allowed = origin.clone();
     let navigation_session = session.clone();
+    let download_session = session.clone();
+    #[cfg(target_os = "linux")]
+    let native_downloads = NativeDownloads::default();
+    #[cfg(target_os = "linux")]
+    let navigation_view = native_downloads.view.clone();
+    #[cfg(target_os = "linux")]
+    let native_view_handle = native_downloads.view.clone();
+    #[cfg(target_os = "linux")]
+    let download_state = native_downloads.clone();
     let retire_proxy = proxy.clone();
     let mut init = format!(
         "{}\n{}",
@@ -228,6 +362,8 @@ pub fn open(
             )
         )
     );
+    #[cfg(target_os = "linux")]
+    init.push_str(&blob_download_script(&origin));
     if let Some(smoke_phase) = smoke_phase {
         init.push_str(&format!("window.__webdeskSmokePhase={smoke_phase};"));
         init.push_str(include_str!("../assets/smoke.js"));
@@ -253,10 +389,32 @@ pub fn open(
                 .active
                 .load(std::sync::atomic::Ordering::SeqCst)
             {
+                #[cfg(target_os = "linux")]
+                if download_blob_navigation(&u, &allowed, &navigation_view) {
+                    return false;
+                }
                 bridge::authorized(&u, &allowed)
             } else {
                 u == "about:blank"
             }
+        })
+        .with_download_started_handler(move |uri, destination| {
+            #[cfg(target_os = "linux")]
+            {
+                use webkit2gtk::WebViewExt;
+                if download_state
+                    .view
+                    .borrow()
+                    .as_ref()
+                    .and_then(|v| v.upgrade())
+                    .and_then(|view| view.uri())
+                    .is_none_or(|uri| !bridge::authorized(&uri, &download_session.origin))
+                {
+                    return false;
+                }
+                download_state.suggest_name(&uri, destination);
+            }
+            save_blob(&download_session, &uri, destination)
         })
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, wry::PageLoadEvent::Finished) && url == "about:blank" {
@@ -266,6 +424,10 @@ pub fn open(
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |r| {
             if r.body().len() > 48 * 1024 * 1024 {
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            if native_downloads.request(&r.uri().to_string(), r.body(), &ipc) {
                 return;
             }
             if let Ok(call) = serde_json::from_str::<Call>(r.body()) {
@@ -314,7 +476,11 @@ pub fn open(
     let _ = protocol;
     let view = build_child(builder.with_url(format!("{origin}/index.html")), window)?;
     #[cfg(target_os = "linux")]
-    disable_page_cache(&view);
+    {
+        use wry::WebViewExtUnix;
+        *native_view_handle.borrow_mut() = Some(view.webview().downgrade());
+        disable_page_cache(&view);
+    }
     Ok(Instance {
         view,
         session,
@@ -647,5 +813,395 @@ pub fn profile_smoke(
         Ok(())
     } else {
         Err("Échec du test de persistance navigateur".into())
+    }
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+
+    const ORIGIN: &str = "webdesk://11111111-1111-4111-8111-111111111111";
+    const TOKEN: &str = "22222222-2222-4222-8222-222222222222";
+
+    #[test]
+    fn blob_downloads_are_application_scoped() {
+        assert!(local_blob_url(&format!("blob:{ORIGIN}/{TOKEN}"), ORIGIN));
+        for uri in [
+            format!("{ORIGIN}/{TOKEN}"),
+            format!("blob:https://example.com/{TOKEN}"),
+            format!("blob:null/{TOKEN}"),
+            format!("blob:{ORIGIN}.evil/{TOKEN}"),
+            format!("blob:{ORIGIN}:80/{TOKEN}"),
+            format!("blob:{ORIGIN}/{TOKEN}/more"),
+            format!("blob:{ORIGIN}/{TOKEN}?query"),
+            format!("blob:{ORIGIN}/{TOKEN}#fragment"),
+            format!("blob:{ORIGIN}/../{TOKEN}"),
+            format!("blob:webdesk://user@11111111-1111-4111-8111-111111111111/{TOKEN}"),
+            format!("blob:webdesk://33333333-3333-4333-8333-333333333333/{TOKEN}"),
+            "data:audio/wav;base64,UklGRg==".into(),
+        ] {
+            assert!(!local_blob_url(&uri, ORIGIN), "accepted {uri}");
+        }
+    }
+
+    #[test]
+    fn revoked_or_foreign_downloads_never_open_a_dialog() {
+        let session = Session {
+            source: PathBuf::new(),
+            data: PathBuf::new(),
+            database: PathBuf::new(),
+            origin: ORIGIN.into(),
+            active: AtomicBool::new(false),
+            gate: Mutex::new(()),
+        };
+        let mut destination = PathBuf::from("unchanged.wav");
+        assert!(!save_blob(
+            &session,
+            &format!("blob:{ORIGIN}/{TOKEN}"),
+            &mut destination
+        ));
+        session
+            .active
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!save_blob(
+            &session,
+            "https://example.com/audio.wav",
+            &mut destination
+        ));
+        assert_eq!(destination, PathBuf::from("unchanged.wav"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn download_metadata_is_scoped_and_never_a_path() {
+        let session = Session {
+            source: PathBuf::new(),
+            data: PathBuf::new(),
+            database: PathBuf::new(),
+            origin: ORIGIN.into(),
+            active: AtomicBool::new(true),
+            gate: Mutex::new(()),
+        };
+        let downloads = NativeDownloads::default();
+        let uri = format!("blob:{ORIGIN}/{TOKEN}");
+        for name in [
+            "../outside.wav",
+            "/tmp/outside.wav",
+            "C:\\outside.wav",
+            "..",
+            ".",
+            "",
+            "nul\0.wav",
+            "line\nbreak.wav",
+        ] {
+            let message =
+                serde_json::json!({"__webdeskDownload":{"uri":uri,"name":name}}).to_string();
+            assert!(downloads.request(ORIGIN, &message, &session));
+            let mut suggested = PathBuf::from("/unchanged/directory/original");
+            downloads.suggest_name(&uri, &mut suggested);
+            assert_eq!(suggested, PathBuf::from("/unchanged/directory/export.bin"));
+        }
+        let message = serde_json::json!({"__webdeskDownload":{"uri":uri,"name":"sans-titre.wav"}})
+            .to_string();
+        assert!(downloads.request("https://evil.invalid", &message, &session));
+        assert!(downloads.names.borrow().is_empty());
+        session.close();
+        assert!(downloads.request(ORIGIN, &message, &session));
+        assert!(downloads.names.borrow().is_empty());
+    }
+
+    /// Explicit opt-in GUI regression, writes only inside a fresh temp directory.
+    /// No Save dialog is opened: the fixture supplies its own destination callback.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a GTK graphical session"]
+    fn native_blob_download_lifecycle_smoke() {
+        use std::{
+            cell::Cell,
+            rc::Rc,
+            time::{Duration, Instant},
+        };
+        use wry::{WebContextExt, WebViewExtUnix};
+        gtk::init().expect("GTK graphical session");
+        let root = tempfile::tempdir().unwrap();
+        let mut context = wry::WebContext::new(Some(root.path().join("profile")));
+        context
+            .register_uri_scheme("webdesk", |_, _, responder| {
+                responder.respond(
+                    wry::http::Response::builder()
+                        .header("Content-Type", "text/html")
+                        .header(
+                            "Content-Security-Policy",
+                            "frame-src 'none'; object-src 'none'",
+                        )
+                        .body(b"<!doctype html><title>Blob fixture</title>".to_vec())
+                        .unwrap(),
+                );
+            })
+            .unwrap();
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.add(&container);
+        window.show_all();
+        let loaded = Rc::new(Cell::new(false));
+        let completed = Rc::new(Cell::new(0));
+        let started = Rc::new(Cell::new(0));
+        let released = Rc::new(Cell::new(false));
+        struct Released(Rc<Cell<bool>>);
+        impl Drop for Released {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let probe = Released(released.clone());
+        let retired = WebViewBuilder::new_with_web_context(&mut context)
+            .with_download_started_handler(move |_, _| {
+                let _ = &probe;
+                false
+            })
+            .build_gtk(&container)
+            .unwrap();
+        drop(retired);
+        assert!(released.get(), "destroyed view retained context callback");
+
+        let native = Rc::new(std::cell::RefCell::new(None));
+        let nav = native.clone();
+        let ready = loaded.clone();
+        let starts = started.clone();
+        let done = completed.clone();
+        let output = root.path().join("export.wav");
+        let target = output.clone();
+        let executed = Rc::new(Cell::new(false));
+        let execution = executed.clone();
+        let view = WebViewBuilder::new_with_web_context(&mut context)
+            .with_ipc_handler(move |_| execution.set(true))
+            .with_navigation_handler(move |uri| {
+                !download_blob_navigation(&uri, ORIGIN, &nav) && bridge::authorized(&uri, ORIGIN)
+            })
+            .with_on_page_load_handler(move |event, _| {
+                if matches!(event, wry::PageLoadEvent::Finished) {
+                    ready.set(true);
+                }
+            })
+            .with_download_started_handler(move |uri, destination| {
+                assert!(local_blob_url(&uri, ORIGIN), "unexpected object URL: {uri}");
+                starts.set(starts.get() + 1);
+                eprintln!("Blob suggested filename: {:?}", destination.file_name());
+                *destination = if starts.get() == 1 {
+                    target.clone()
+                } else {
+                    target.with_extension("html")
+                };
+                true
+            })
+            .with_download_completed_handler(move |uri, _, success| {
+                assert!(success, "native download failed: {uri}");
+                done.set(done.get() + 1);
+            })
+            .with_url(format!("{ORIGIN}/index.html"))
+            .build_gtk(&container)
+            .unwrap();
+        *native.borrow_mut() = Some(view.webview().downgrade());
+        fn pump_until(done: impl Fn() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < deadline, "native download smoke timed out");
+                while gtk::events_pending() {
+                    gtk::main_iteration_do(false);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        pump_until(|| loaded.get());
+        view.evaluate_script("const blob=new Blob(['RIFF-native-blob-test'],{type:'audio/wav'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='export.wav'; document.body.append(a); a.click();").unwrap();
+        pump_until(|| completed.get() == 1);
+        assert_eq!(
+            started.get(),
+            1,
+            "duplicate download callback after profile reuse"
+        );
+        assert_eq!(std::fs::read(&output).unwrap(), b"RIFF-native-blob-test");
+        assert_eq!(view.url().unwrap(), format!("{ORIGIN}/index.html"));
+        view.evaluate_script("location.href=URL.createObjectURL(new Blob(['<script>window.ipc.postMessage(\"EXECUTED\")</script>'],{type:'text/html'}));").unwrap();
+        pump_until(|| completed.get() == 2);
+        assert_eq!(started.get(), 2);
+        assert!(!executed.get(), "executable Blob became a document");
+        assert_eq!(view.url().unwrap(), format!("{ORIGIN}/index.html"));
+        assert!(
+            std::fs::read_to_string(output.with_extension("html"))
+                .unwrap()
+                .contains("EXECUTED")
+        );
+        drop(view);
+        window.close();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a GTK graphical session"]
+    fn native_bitstudio_modules_and_export_smoke() {
+        use std::{
+            cell::Cell,
+            rc::Rc,
+            time::{Duration, Instant},
+        };
+        use wry::{WebContextExt, WebViewExtUnix};
+        gtk::init().expect("GTK graphical session");
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let session = Arc::new(Session {
+            source: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demo/bitstudio"),
+            data: data.clone(),
+            database: root.path().join("documents.sqlite"),
+            origin: ORIGIN.into(),
+            active: AtomicBool::new(true),
+            gate: Mutex::new(()),
+        });
+        let mut context = wry::WebContext::new(Some(root.path().join("profile")));
+        let protocol = session.clone();
+        context
+            .register_uri_scheme("webdesk", move |_, request, responder| {
+                responder.respond(resource(&protocol, &request.uri().to_string()));
+            })
+            .unwrap();
+        let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.add(&container);
+        window.show_all();
+        let downloads = NativeDownloads::default();
+        let native = downloads.view.clone();
+        let ipc_downloads = downloads.clone();
+        let nav = native.clone();
+        let ipc_view = native.clone();
+        let ready = Rc::new(Cell::new(false));
+        let ready_ipc = ready.clone();
+        let completed = Rc::new(Cell::new(false));
+        let complete = completed.clone();
+        let errors = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let ipc_errors = errors.clone();
+        let native_errors = errors.clone();
+        let output = root.path().join("native-export.wav");
+        let target = output.clone();
+        let mut init = format!(
+            "{}\n{}\n{}",
+            include_str!("../assets/api.js"),
+            include_str!("../assets/native.js").replace(
+                "__WEBDESK_ALLOWED__",
+                &format!("location.href.startsWith('{}'+ '/')", ORIGIN)
+            ),
+            "addEventListener('error', e => window.ipc.postMessage('SMOKE_ERROR:'+e.message)); addEventListener('unhandledrejection', e => window.ipc.postMessage('SMOKE_ERROR:'+String(e.reason))); setInterval(()=>{if(document.querySelectorAll('.note-cell').length===416&&!document.getElementById('save').disabled)window.ipc.postMessage('SMOKE_READY');},50);"
+        );
+        init.push_str(&blob_download_script(ORIGIN));
+        let view = WebViewBuilder::new_with_web_context(&mut context)
+            .with_initialization_script(init)
+            .with_navigation_handler(move |uri| {
+                !download_blob_navigation(&uri, ORIGIN, &nav) && bridge::authorized(&uri, ORIGIN)
+            })
+            .with_ipc_handler(move |request| {
+                if ipc_downloads.request(&request.uri().to_string(), request.body(), &session) {
+                    return;
+                }
+                if request.body() == "SMOKE_READY" {
+                    ready_ipc.set(true);
+                    return;
+                }
+                if request.body().starts_with("SMOKE_ERROR:") {
+                    ipc_errors.borrow_mut().push(request.body().clone());
+                    return;
+                }
+                if let Ok(call) = serde_json::from_str::<Call>(request.body()) {
+                    let reply =
+                        bridge::reply(call.id, session.execute(&request.uri().to_string(), &call));
+                    if let Some(error) = &reply.error {
+                        ipc_errors.borrow_mut().push(error.clone());
+                    }
+                    if let Some(view) = ipc_view.borrow().as_ref().and_then(|view| view.upgrade()) {
+                        use webkit2gtk::WebViewExt;
+                        view.run_javascript(
+                            &format!(
+                                "window.__webdeskReply({})",
+                                serde_json::to_string(&reply).unwrap()
+                            ),
+                            None::<&gtk::gio::Cancellable>,
+                            |_| {},
+                        );
+                    }
+                }
+            })
+            .with_download_started_handler(move |uri, destination| {
+                if !local_blob_url(&uri, ORIGIN) {
+                    native_errors
+                        .borrow_mut()
+                        .push(format!("Unexpected Blob origin: {uri}"));
+                    return false;
+                }
+                downloads.suggest_name(&uri, destination);
+                if destination.file_name().and_then(|name| name.to_str()) != Some("sans-titre.wav")
+                {
+                    native_errors
+                        .borrow_mut()
+                        .push(format!("Lost WAV filename: {destination:?}"));
+                    return false;
+                }
+                *destination = target.clone();
+                true
+            })
+            .with_download_completed_handler(move |_, _, success| complete.set(success))
+            .with_url(format!("{ORIGIN}/index.html"))
+            .build_gtk(&container)
+            .unwrap();
+        *native.borrow_mut() = Some(view.webview().downgrade());
+        let pump_until = |done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(
+                    errors.borrow().is_empty(),
+                    "native BitStudio errors: {:?}",
+                    errors.borrow()
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "native BitStudio smoke timed out"
+                );
+                while gtk::events_pending() {
+                    gtk::main_iteration_do(false);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        pump_until(&|| ready.get());
+        // Exercise one grid note before checking the persisted project.
+        view.evaluate_script("document.querySelector('.note-cell').click(); document.getElementById('save').click();").unwrap();
+        pump_until(&|| data.join("composition.json").exists());
+        let project: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(data.join("composition.json")).unwrap()).unwrap();
+        assert_eq!(
+            project["tracks"][0]["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|note| !note.is_null())
+                .count(),
+            1
+        );
+        view.evaluate_script("document.getElementById('export-wav').click();")
+            .unwrap();
+        pump_until(&|| completed.get());
+        let wav = std::fs::read(&output).unwrap();
+        assert!(wav.len() > 44);
+        assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 8);
+        let exports: Vec<_> = std::fs::read_dir(data.join("exports")).unwrap().collect();
+        assert_eq!(exports.len(), 1);
+        assert_eq!(
+            std::fs::read(exports[0].as_ref().unwrap().path()).unwrap(),
+            wav
+        );
+        assert_eq!(view.url().unwrap(), format!("{ORIGIN}/index.html"));
+        assert!(errors.borrow().is_empty());
+        drop(view);
+        window.close();
     }
 }
