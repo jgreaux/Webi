@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, PITCHES, createProject, validateProject, hasSound, duration, importWav, exportWav, decodeSample } from './engine.js';
+import { SAMPLE_RATE, PITCHES, createProject, validateProject, hasSound, duration, render, importWav, exportWav, decodeSample } from './engine.js';
 import { ProjectStore, projectFilename, utf8Bytes } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -155,6 +155,26 @@ function stop() {
   setPlayhead(-1);
   updateControls();
 }
+async function previewNote(pitch, trackIndex) {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  if (!context || context.state === 'closed') context = new Audio();
+  await context.resume();
+  const preview = createProject();
+  preview.bpm = project.bpm;
+  preview.tracks[trackIndex].gain = project.tracks[trackIndex].gain;
+  preview.tracks[trackIndex].notes[0] = pitch;
+  const length = Math.round(SAMPLE_RATE * 60 / preview.bpm / 4);
+  const samples = render(preview).subarray(0, length);
+  const buffer = context.createBuffer(1, samples.length, SAMPLE_RATE);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = (Math.max(0, Math.min(255, Math.round(samples[i] * 128 + 128))) - 128) / 128;
+  const node = context.createBufferSource();
+  node.buffer = buffer;
+  node.connect(context.destination);
+  node.onended = () => node.disconnect();
+  node.start();
+}
 async function play() {
   stop();
   if (!hasSound(project)) return;
@@ -255,6 +275,7 @@ $('grid').addEventListener('click', event => {
     other.setAttribute('aria-pressed', String(selected));
   }
   changed();
+  if (notes[step] !== null) previewNote(pitch, selectedTrack).catch(report);
 });
 $('grid').addEventListener('focusin', event => {
   const cell = event.target.closest('button[data-pitch]');
