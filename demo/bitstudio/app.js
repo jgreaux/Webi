@@ -1,0 +1,342 @@
+import { SAMPLE_RATE, PITCHES, createProject, validateProject, hasSound, duration, importWav, exportWav, decodeSample } from './engine.js';
+import { ProjectStore, projectFilename, utf8Bytes } from './store.js';
+
+const $ = id => document.getElementById(id);
+const noteNames = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const noteName = midi => `${noteNames[midi % 12]}${Math.floor(midi / 12) - 1}`;
+let project = createProject();
+let store;
+let selectedTrack = 0;
+let ready = false;
+let busy = false;
+let revision = 0;
+let savedRevision = 0;
+let saveTimer;
+let context;
+let source;
+let animation;
+let playStarted = 0;
+let playLength = 0;
+let playingStep = -1;
+let audioGeneration = 0;
+const controls = ['name', 'bpm', 'steps', 'gain', 'track-0', 'track-1', 'new', 'import', 'save', 'export-project', 'clear', 'remove-sample'];
+
+function status(message = '', error = false) {
+  $('status').textContent = message;
+  $('status').classList.toggle('error', error);
+}
+function report(error) { status(error instanceof Error ? error.message : String(error), true); }
+function updateControls() {
+  for (const id of controls) $(id).disabled = !ready || busy;
+  $('play').disabled = !ready || busy || !hasSound(project) || Boolean(source);
+  $('stop').disabled = !source;
+  $('export-wav').disabled = !ready || busy || !hasSound(project);
+  $('clear').disabled = !ready || busy || !project.tracks[selectedTrack].notes.some(note => note !== null);
+  for (const cell of $('grid').querySelectorAll('button')) cell.disabled = !ready || busy;
+}
+function updateSummary() {
+  const notes = project.tracks.reduce((total, track) => total + track.notes.filter(note => note !== null).length, 0);
+  $('note-count').textContent = `${notes} note${notes === 1 ? '' : 's'}`;
+  $('duration').textContent = `${duration(project).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s · 22 050 Hz`;
+  $('gain-value').textContent = `${Math.round(project.tracks[selectedTrack].gain * 100)} %`;
+  updateControls();
+}
+function drawGrid() {
+  const grid = $('grid');
+  grid.style.setProperty('--steps', project.steps);
+  grid.replaceChildren();
+  const corner = document.createElement('span');
+  corner.className = 'corner';
+  corner.textContent = 'PAS';
+  grid.append(corner);
+  for (let step = 0; step < project.steps; step++) {
+    const label = document.createElement('span');
+    label.className = `step-label${step % 4 === 0 ? ' beat' : ''}`;
+    label.dataset.step = step;
+    label.textContent = String(step + 1);
+    grid.append(label);
+  }
+  const pitches = [...PITCHES].reverse();
+  for (const pitch of pitches) {
+    const sharp = [1, 3, 6, 8, 10].includes(pitch % 12);
+    const label = document.createElement('span');
+    label.className = `note-label${sharp ? ' sharp' : ''}`;
+    label.textContent = noteName(pitch);
+    grid.append(label);
+    for (let step = 0; step < project.steps; step++) {
+      const cell = document.createElement('button');
+      const selected = project.tracks[selectedTrack].notes[step] === pitch;
+      cell.className = `note-cell${sharp ? ' sharp' : ''}${step % 4 === 0 ? ' beat' : ''}${selected ? ' selected' : ''}`;
+      cell.dataset.step = step;
+      cell.dataset.pitch = pitch;
+      cell.type = 'button';
+      cell.setAttribute('aria-label', `${noteName(pitch)}, pas ${step + 1}`);
+      cell.setAttribute('aria-pressed', String(selected));
+      cell.tabIndex = pitch === 60 && step === 0 ? 0 : -1;
+      grid.append(cell);
+    }
+  }
+  playingStep = -1;
+  updateSummary();
+}
+function drawSample() {
+  $('sample-panel').hidden = !project.sample;
+  if (!project.sample) return;
+  const data = decodeSample(project.sample);
+  $('sample-name').textContent = `${project.sample.name} · ${(data.length / SAMPLE_RATE).toFixed(2).replace('.', ',')} s`;
+  const canvas = $('waveform');
+  const painter = canvas.getContext('2d');
+  painter.clearRect(0, 0, canvas.width, canvas.height);
+  painter.strokeStyle = '#377a5f';
+  painter.lineWidth = 1;
+  painter.beginPath();
+  for (let x = 0; x < canvas.width; x++) {
+    const start = Math.floor(x * data.length / canvas.width);
+    const end = Math.max(start + 1, Math.floor((x + 1) * data.length / canvas.width));
+    let min = 0, max = 0;
+    for (let i = start; i < Math.min(end, data.length); i++) { min = Math.min(min, data[i]); max = Math.max(max, data[i]); }
+    painter.moveTo(x + 0.5, 32 - max * 29);
+    painter.lineTo(x + 0.5, 32 - min * 29);
+  }
+  painter.stroke();
+}
+function refresh() {
+  $('name').value = project.name;
+  $('bpm').value = project.bpm;
+  $('steps').value = project.steps;
+  $('gain').value = Math.round(project.tracks[selectedTrack].gain * 100);
+  for (let i = 0; i < 2; i++) {
+    $(`track-${i}`).classList.toggle('active', selectedTrack === i);
+    $(`track-${i}`).setAttribute('aria-selected', String(selectedTrack === i));
+    $(`track-${i}`).tabIndex = selectedTrack === i ? 0 : -1;
+  }
+  $('piano').setAttribute('aria-labelledby', `track-${selectedTrack}`);
+  drawGrid();
+  drawSample();
+}
+function changed() {
+  stop();
+  revision++;
+  $('save-state').textContent = 'Modifications à enregistrer';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => save().catch(report), 450);
+  updateSummary();
+}
+async function save() {
+  if (!ready) throw Error('Le stockage n’est pas disponible.');
+  clearTimeout(saveTimer);
+  const current = revision;
+  const snapshot = validateProject(project);
+  $('save-state').textContent = 'Enregistrement…';
+  try {
+    await store.save(snapshot);
+    savedRevision = Math.max(savedRevision, current);
+    $('save-state').textContent = savedRevision === revision ? 'Enregistré dans WebDesk' : 'Modifications à enregistrer';
+  } catch (error) {
+    $('save-state').textContent = 'Échec de l’enregistrement';
+    throw error;
+  }
+}
+function setPlayhead(step) {
+  if (step === playingStep) return;
+  for (const cell of $('grid').querySelectorAll('.is-playing')) cell.classList.remove('is-playing');
+  if (step >= 0) for (const cell of $('grid').querySelectorAll(`[data-step="${step}"]`)) cell.classList.add('is-playing');
+  playingStep = step;
+}
+function stop() {
+  audioGeneration++;
+  cancelAnimationFrame(animation);
+  if (source) {
+    source.onended = null;
+    try { source.stop(); } catch { /* Le son s'est déjà terminé. */ }
+    source.disconnect();
+    source = null;
+  }
+  setPlayhead(-1);
+  updateControls();
+}
+async function play() {
+  stop();
+  if (!hasSound(project)) return;
+  const generation = audioGeneration;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) throw Error('L’audio n’est pas disponible dans ce navigateur.');
+  if (!context || context.state === 'closed') context = new Audio();
+  await context.resume();
+  if (generation !== audioGeneration) return;
+  // Écouter les mêmes échantillons PCM 8 bits que ceux du fichier exporté.
+  const pcm = decodeSample(importWav(exportWav(project).buffer));
+  const buffer = context.createBuffer(1, pcm.length, SAMPLE_RATE);
+  buffer.copyToChannel(pcm, 0);
+  const node = context.createBufferSource();
+  node.buffer = buffer;
+  node.loop = $('loop').checked;
+  node.connect(context.destination);
+  source = node;
+  playStarted = context.currentTime;
+  playLength = pcm.length / SAMPLE_RATE;
+  node.onended = () => { if (source === node) stop(); };
+  node.start();
+  updateControls();
+  function tick() {
+    if (source !== node) return;
+    const elapsed = (context.currentTime - playStarted) % playLength;
+    const step = Math.floor(elapsed / (60 / project.bpm / 4));
+    setPlayhead(step < project.steps ? step : -1);
+    animation = requestAnimationFrame(tick);
+  }
+  tick();
+}
+async function replaceProject(next) {
+  stop();
+  project = validateProject(next);
+  selectedTrack = 0;
+  refresh();
+  changed();
+  await save();
+}
+function confirmReplacement() {
+  return !hasSound(project) || window.confirm('Remplacer la composition actuelle ? Exportez le projet pour en conserver une copie.');
+}
+async function importFile(file) {
+  if (!file) return;
+  if (file.size > 32 * 1024 * 1024) throw Error('Le fichier dépasse 32 Mio.');
+  let next;
+  if (/\.json$/i.test(file.name)) {
+    if (file.size > 2 * 1024 * 1024) throw Error('Le projet dépasse 2 Mio.');
+    let value;
+    try { value = JSON.parse(await file.text()); } catch { throw Error('Le fichier JSON est invalide.'); }
+    next = validateProject(value);
+  } else {
+    const sample = importWav(await file.arrayBuffer());
+    next = createProject();
+    next.name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 80) || 'Audio importé';
+    next.sample = { ...sample, name: file.name.slice(0, 80) };
+    next = validateProject(next);
+  }
+  if (!confirmReplacement()) return;
+  await replaceProject(next);
+  status(next.sample ? 'Audio importé. Vous pouvez ajouter des notes par-dessus.' : 'Projet importé.');
+}
+async function exportFile(audio) {
+  const snapshot = validateProject(project);
+  const filename = projectFilename(snapshot, audio ? 'wav' : 'json');
+  const bytes = audio ? exportWav(snapshot) : utf8Bytes(JSON.stringify(snapshot, null, 2));
+  const path = await store.exportFile(filename, bytes);
+  const url = URL.createObjectURL(new Blob([bytes], { type: audio ? 'audio/wav' : 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Laisser le moteur natif ouvrir son dialogue et démarrer la lecture du Blob.
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
+  status(`Copie privée : ${path}. Sauvegarde externe demandée.`);
+}
+async function run(task) {
+  if (busy || !ready) return;
+  busy = true;
+  updateControls();
+  status();
+  try { await task(); } catch (error) { report(error); }
+  finally { busy = false; updateControls(); }
+}
+
+$('grid').addEventListener('click', event => {
+  const cell = event.target.closest('button[data-pitch]');
+  if (!cell || !ready || busy) return;
+  const step = Number(cell.dataset.step), pitch = Number(cell.dataset.pitch);
+  const notes = project.tracks[selectedTrack].notes;
+  notes[step] = notes[step] === pitch ? null : pitch;
+  for (const other of $('grid').querySelectorAll(`button[data-step="${step}"]`)) {
+    const selected = Number(other.dataset.pitch) === notes[step];
+    other.classList.toggle('selected', selected);
+    other.setAttribute('aria-pressed', String(selected));
+  }
+  changed();
+});
+$('grid').addEventListener('keydown', event => {
+  const cell = event.target.closest('button[data-pitch]');
+  if (!cell) return;
+  let step = Number(cell.dataset.step), pitch = Number(cell.dataset.pitch);
+  if (event.key === 'ArrowRight') step++;
+  else if (event.key === 'ArrowLeft') step--;
+  else if (event.key === 'ArrowUp') pitch++;
+  else if (event.key === 'ArrowDown') pitch--;
+  else if (event.key === 'Home') step = 0;
+  else if (event.key === 'End') step = project.steps - 1;
+  else return;
+  event.preventDefault();
+  const next = $('grid').querySelector(`button[data-step="${Math.max(0, Math.min(project.steps - 1, step))}"][data-pitch="${Math.max(60, Math.min(72, pitch))}"]`);
+  if (next) { cell.tabIndex = -1; next.tabIndex = 0; next.focus(); }
+});
+for (let i = 0; i < 2; i++) {
+  $(`track-${i}`).addEventListener('click', () => { selectedTrack = i; refresh(); });
+  $(`track-${i}`).addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      selectedTrack = 1 - selectedTrack;
+      refresh();
+      $(`track-${selectedTrack}`).focus();
+    }
+  });
+}
+$('name').addEventListener('change', () => { project.name = $('name').value.trim() || 'Sans titre'; $('name').value = project.name; changed(); });
+$('bpm').addEventListener('change', () => {
+  const bpm = Number($('bpm').value);
+  if (!Number.isInteger(bpm) || bpm < 40 || bpm > 240) { $('bpm').value = project.bpm; status('Le tempo doit être compris entre 40 et 240 BPM.', true); return; }
+  project.bpm = bpm;
+  changed();
+});
+$('steps').addEventListener('change', () => {
+  const steps = Number($('steps').value);
+  if (steps < project.steps && project.tracks.some(track => track.notes.slice(steps).some(note => note !== null)) && !window.confirm('Supprimer les notes au-delà de cette longueur ?')) { $('steps').value = project.steps; return; }
+  for (const track of project.tracks) track.notes = Array.from({ length: steps }, (_, i) => track.notes[i] ?? null);
+  project.steps = steps;
+  drawGrid();
+  changed();
+});
+$('gain').addEventListener('input', () => { project.tracks[selectedTrack].gain = Number($('gain').value) / 100; changed(); });
+$('clear').addEventListener('click', () => {
+  if (!window.confirm('Effacer toutes les notes de cette piste ?')) return;
+  project.tracks[selectedTrack].notes.fill(null);
+  drawGrid();
+  changed();
+});
+$('play').addEventListener('click', () => play().catch(report));
+$('stop').addEventListener('click', stop);
+$('loop').addEventListener('change', () => { if (source) source.loop = $('loop').checked; });
+$('save').addEventListener('click', () => run(async () => { await save(); status('Composition enregistrée.'); }));
+$('new').addEventListener('click', () => run(async () => { if (confirmReplacement()) { await replaceProject(createProject()); status('Nouvelle composition.'); } }));
+$('import').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', () => { const file = $('file').files[0]; $('file').value = ''; run(() => importFile(file)); });
+$('remove-sample').addEventListener('click', () => { if (!window.confirm('Retirer l’audio importé ?')) return; project.sample = null; drawSample(); changed(); });
+$('export-wav').addEventListener('click', () => run(() => exportFile(true)));
+$('export-project').addEventListener('click', () => run(() => exportFile(false)));
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); if (ready) run(() => save()); }
+  if (event.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) { event.preventDefault(); if (ready && !busy) { if (source) stop(); else play().catch(report); } }
+  if (event.key === 'Escape') stop();
+});
+window.addEventListener('beforeunload', event => {
+  if (revision !== savedRevision) { event.preventDefault(); event.returnValue = ''; }
+});
+window.addEventListener('pagehide', () => { stop(); if (context) context.close().catch(() => {}); });
+
+async function boot() {
+  try {
+    if (!window.webdesk || window.webdesk.version !== 2) throw Error('API WebDesk indisponible. Importez ce dossier dans WebDesk ou servez-le en HTTP.');
+    store = new ProjectStore(window.webdesk);
+    const saved = await store.load();
+    if (saved) project = saved;
+    ready = true;
+    refresh();
+    $('save-state').textContent = saved ? 'Composition restaurée' : 'Prêt à composer';
+  } catch (error) {
+    $('save-state').textContent = 'Ouverture impossible';
+    report(error);
+    // Ne jamais remplacer automatiquement un fichier corrompu ou illisible.
+  }
+}
+boot();

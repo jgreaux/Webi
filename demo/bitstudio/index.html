@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142b28">
+  <title>Bit Studio</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script src="./webdesk-local.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="topbar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">▂▆█▃</span><div><h1>Bit Studio</h1><p>Composez en 8 bits.</p></div></div>
+      <span class="format">WAV · 8 bits · mono</span>
+    </header>
+    <section class="project-bar" aria-label="Composition">
+      <label class="title-field">Composition<input id="name" value="Sans titre" maxlength="80" autocomplete="off" spellcheck="false" disabled></label>
+      <div class="project-actions"><button id="new" disabled>Nouveau</button><button id="import" disabled>Importer</button><button id="save" disabled>Enregistrer</button></div>
+      <input id="file" type="file" accept=".wav,.json,audio/wav,audio/x-wav,application/json" hidden>
+    </section>
+    <section class="studio" aria-label="Séquenceur">
+      <div class="transport">
+        <div class="play-controls"><button id="play" class="primary" disabled><span aria-hidden="true">▶</span> Écouter</button><button id="stop" disabled>Arrêter</button><label class="loop"><input id="loop" type="checkbox"> Boucle</label></div>
+        <div class="timing"><label>Tempo <span class="number-field"><input id="bpm" type="number" min="40" max="240" step="1" value="120" disabled><span>BPM</span></span></label><label>Longueur <select id="steps" disabled><option value="16">16 pas</option><option value="32" selected>32 pas</option><option value="64">64 pas</option></select></label></div>
+      </div>
+      <div class="track-bar">
+        <div class="tabs" role="tablist" aria-label="Piste à composer"><button id="track-0" role="tab" aria-selected="true" aria-controls="piano" class="active" disabled>01 <span>Carré</span></button><button id="track-1" role="tab" aria-selected="false" aria-controls="piano" disabled>02 <span>Triangle</span></button></div>
+        <label class="gain">Volume de la piste <input id="gain" type="range" min="0" max="100" value="40" disabled><output id="gain-value" for="gain">40 %</output></label>
+      </div>
+      <div class="grid-help"><span>Un clic pose une note, un second l’efface. Un pas = une double croche.</span><button id="clear" class="quiet" disabled>Effacer la piste</button></div>
+      <div id="piano" class="piano-scroll" role="tabpanel" aria-labelledby="track-0"><div id="grid" class="piano-grid" role="group" aria-label="Notes et pas du séquenceur"></div></div>
+      <div class="grid-footer"><span id="note-count">0 note</span><span id="duration">4,00 s · 22 050 Hz</span></div>
+    </section>
+    <section id="sample-panel" class="sample-panel" aria-label="Audio importé" hidden>
+      <div class="sample-heading"><div><h2>Audio importé</h2><p id="sample-name"></p></div><button id="remove-sample">Retirer l’audio</button></div>
+      <canvas id="waveform" width="1000" height="64" role="img" aria-label="Forme d’onde du fichier importé"></canvas>
+      <p class="sample-hint">Joué depuis le début, avec vos notes. L’import audio ne reconstitue pas les notes.</p>
+    </section>
+    <footer class="export-bar">
+      <p id="save-state" aria-live="polite">Ouverture de la composition…</p>
+      <div class="export-actions"><button id="export-project" disabled>Exporter le projet</button><button id="export-wav" class="primary" disabled>Exporter WAV 8 bits</button></div>
+    </footer>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <noscript>Activez JavaScript pour utiliser le séquenceur.</noscript>
+  </main>
+</body>
+</html>
