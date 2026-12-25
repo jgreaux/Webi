@@ -256,6 +256,12 @@ $('grid').addEventListener('click', event => {
   }
   changed();
 });
+$('grid').addEventListener('focusin', event => {
+  const cell = event.target.closest('button[data-pitch]');
+  if (!cell) return;
+  for (const other of $('grid').querySelectorAll('button[tabindex="0"]')) other.tabIndex = -1;
+  cell.tabIndex = 0;
+});
 $('grid').addEventListener('keydown', event => {
   const cell = event.target.closest('button[data-pitch]');
   if (!cell) return;

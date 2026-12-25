@@ -75,11 +75,26 @@ Ou depuis la racine du dépôt avec l'environnement Fedora fourni :
 
 ```sh
 podman run --rm --userns=keep-id --security-opt label=disable \
+  -e npm_config_cache=/tmp/bitstudio-npm \
   -v "$PWD:/workspace:rw" -w /workspace/demo/bitstudio \
   localhost/webi-fedora:45 sh -c 'npm run check && npm test'
 ```
 
-Les tests couvrent le modèle, la synthèse déterministe, le WAV (en-têtes, padding, tailles et blocs inconnus), les limites de durée, le mélange stéréo et le rééchantillonnage, les sauvegardes concurrentes, les erreurs de stockage et l'intégrité des exports base64. Ils n'impliquent pas qu'un navigateur ou un pilote audio a joué du son. Les tests d'interface et du moteur natif sont rapportés séparément après leur exécution.
+Les **31 tests unitaires** ont été exécutés avec succès sous Node.js 22.23.4. Ils couvrent le modèle, la synthèse déterministe, le WAV (en-têtes, padding, tailles et blocs inconnus), les limites de durée, le mélange stéréo et le rééchantillonnage, les sauvegardes concurrentes, les erreurs de stockage et l'intégrité des exports base64.
+
+Les **13 scénarios d'interface** passent aussi sous Chromium dans un contexte isolé : édition, clavier, lecture/boucle/arrêt, stockage IndexedDB officiel, téléchargements WAV et JSON, réimports, rejet d'un WAV incorrect, restauration au rechargement et affichage mobile. Le scénario reproductible est `tests/ui.spec.mjs`. Il est séparé de `npm test`, Playwright n'étant pas une dépendance de la démo.
+
+Pour le rejouer, installer Playwright et Chromium dans un environnement de développement séparé, démarrer le serveur HTTP ci-dessus, puis lancer :
+
+```sh
+# Playwright doit être disponible pour Node, ou préciser son module ESM installé ailleurs :
+BITSTUDIO_PLAYWRIGHT_MODULE=/chemin/vers/node_modules/playwright/index.mjs \
+  npm run test:browser
+```
+
+`BITSTUDIO_URL` permet de changer l'URL locale et `BITSTUDIO_TEST_ARTIFACTS` le répertoire des captures, journaux et fichiers de test (par défaut `test-results/bitstudio` à la racine du dépôt, hors du dossier importable). Ce test utilise un profil neuf et ne lit pas la composition d'un utilisateur. L'audio Web Audio fonctionne dans ce navigateur de test, mais cela ne remplace pas une écoute humaine sur le matériel audio. Les dialogues de sauvegarde natifs nécessitent une vérification séparée.
+
+Sous Linux/WebKitGTK, un test natif séparé charge réellement cette démo via le protocole WebDesk, vérifie ses 416 cases initiales, enregistre une note avec le pont natif, puis exporte un WAV. Le fichier téléchargé est identique à la copie privée et garde le nom `sans-titre.wav`. Le test remplace le choix de destination par un dossier temporaire : il valide le moteur de téléchargement, pas une interaction humaine avec le dialogue. Un autre test vérifie le téléchargement après réutilisation d'un profil et le refus de transformer un Blob HTML en document. Ces deux tests graphiques sont ignorés par défaut et se lancent séparément dans une session GTK.
 
 ## Fichiers
 

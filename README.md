@@ -79,7 +79,7 @@ Les scripts suivants permettent de construire et lancer dans un conteneur Fedora
 ./scripts/install-desktop.sh
 ```
 
-L'image s'appelle `localhost/webi-fedora:45` et sa recette est `scripts/Containerfile.fedora`. La compilation produit toujours `target/release/webdesk` dans le dépôt. La commande `test` exécute les tests Rust de toutes les cibles en mode `release`, les tests JavaScript de l'API, puis les contrôles syntaxiques et tests spécifiques à Pixel Atelier. La commande `cargo` permet de transmettre d'autres arguments à Cargo, par exemple `./scripts/linux-container.sh cargo check --locked`.
+L'image s'appelle `localhost/webi-fedora:45` et sa recette est `scripts/Containerfile.fedora`. La compilation produit toujours `target/release/webdesk` dans le dépôt. La commande `test` exécute les tests Rust de toutes les cibles en mode `release`, les tests JavaScript de l'API, puis les contrôles syntaxiques et tests spécifiques à Pixel Atelier et Bit Studio. La commande `cargo` permet de transmettre d'autres arguments à Cargo, par exemple `./scripts/linux-container.sh cargo check --locked`.
 
 Le lanceur transmet la session Wayland ou, à défaut, X11, ainsi que D-Bus et le dossier d'exécution utilisateur. Il monte le **dossier personnel entier en lecture et écriture**, conserve les données utilisateur et place le cache Cargo dans `~/.cache/webi/cargo`. Il désactive l'étiquetage SELinux du conteneur pour ces montages. Ce conteneur est un environnement de compatibilité, **pas une sandbox de sécurité**. Le partage des données et de la session graphique doit être accepté en connaissance de cause.
 
@@ -138,6 +138,20 @@ npm --prefix demo/pixelPefect run dev
 ```
 
 Cette commande utilise Python 3 pour servir `dist` sur `http://localhost:5173`.
+
+### Bit Studio
+
+Importer directement **`demo/bitstudio`** pour composer des sons 8 bits : deux pistes (carré et triangle), une grille de 16/32/64 pas, écoute en boucle et import/export **WAV PCM 8 bits**. Les projets JSON conservent les notes et l'audio importé. L'interface démarre vide, sans morceau préchargé.
+
+La sauvegarde automatique utilise exclusivement `webdesk.fs` : `composition.json` pour le projet et `exports/` pour les exports binaires base64. L'adaptateur navigateur officiel est embarqué, sans dépendance à installer. Voir `demo/bitstudio/README.md` pour les limites d'import, les formats et les tests.
+
+```sh
+python3 -m http.server 8848 --bind 127.0.0.1 --directory demo/bitstudio
+npm --prefix demo/bitstudio run check
+npm --prefix demo/bitstudio test
+```
+
+Les exports utilisent les téléchargements de Blob locaux du moteur web. Le lanceur demande une destination avec un dialogue natif et ne permet pas à ces Blob de devenir des documents. Les URL distantes et les Blob d'autres applications ne sont pas acceptés pour cette sauvegarde. Les copies privées dans `webdesk.fs` restent disponibles si l'utilisateur annule la sauvegarde externe.
 
 ## API JavaScript, version 2
 
@@ -244,7 +258,7 @@ La fermeture normale sous Linux retire d'abord les documents actifs, attend les 
 | `src/bridge.rs` | Autorisation des origines, sessions et échanges avec JavaScript. |
 | `assets/` | Interface, guide, API et scénarios de vérification graphique. |
 | `tests/` | Tests Rust et tests de l'API navigateur. |
-| `demo/` | Bloc-notes et Pixel Atelier. |
+| `demo/` | Bloc-notes, Pixel Atelier et Bit Studio. |
 | `vendor/wry-0.57.2/` | Dépendance Wry locale utilisée par Cargo. |
 
 ## Sécurité et limites

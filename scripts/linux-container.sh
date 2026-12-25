@@ -22,7 +22,7 @@ ARGS=(run --rm --userns=keep-id --security-opt label=disable
   -v "$HOME:$HOME:rw" -w "$ROOT")
 case "$ACTION" in
   build) exec podman "${ARGS[@]}" "$IMAGE" cargo build --release --locked -j 2 "$@" ;;
-  test) exec podman "${ARGS[@]}" "$IMAGE" bash -c 'cargo test --release --all-targets --locked -j 2 && npm ci --ignore-scripts && npm test && npm --prefix demo/pixelPefect run check && npm --prefix demo/pixelPefect test' ;;
+  test) exec podman "${ARGS[@]}" "$IMAGE" bash -c 'cargo test --release --all-targets --locked -j 2 && npm ci --ignore-scripts && npm test && npm --prefix demo/pixelPefect run check && npm --prefix demo/pixelPefect test && npm --prefix demo/bitstudio run check && npm --prefix demo/bitstudio test' ;;
   cargo) exec podman "${ARGS[@]}" "$IMAGE" cargo "$@" ;;
 esac
 if [[ ! -x "$ROOT/target/release/webdesk" ]]; then
