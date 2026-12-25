@@ -1,3 +1,4 @@
 FROM docker.io/library/fedora:45
 RUN dnf -y install rust cargo gcc gcc-c++ pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel openssl-devel nodejs npm dbus-x11 mesa-dri-drivers fontconfig dejavu-sans-fonts && dnf clean all
+RUN dnf -y install rustfmt clippy google-noto-color-emoji-fonts && dnf clean all
 WORKDIR /workspace

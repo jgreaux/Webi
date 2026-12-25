@@ -1,135 +1,322 @@
 # WebDesk
 
-Application desktop à cœur Rust pour importer et exécuter des sites statiques locaux, avec fichiers privés, documents SQLite et stockage navigateur isolés. Interface en français, thèmes clair/sombre, guide intégré et bloc-notes.
+WebDesk est une application de bureau écrite en Rust qui accueille des applications HTML, CSS et JavaScript locales. Le dépôt s'appelle **Webi**, le paquet Cargo et le programme s'appellent **`webdesk`**.
 
-## Architecture
+Une bibliothèque permet d'importer un dossier web, de l'ouvrir dans une vue web native et de conserver ses données entre les ouvertures. Aucun serveur applicatif n'est nécessaire pour les applications importées. Elles peuvent néanmoins effectuer des requêtes réseau si leur code le prévoit.
 
-Tao **0.37.0** crée la fenêtre native ; Wry **0.57.2** utilise WKWebView. Une WebView de confiance affiche l’interface HTML/CSS/JavaScript ; chaque application ouverte possède sa propre WebView, conservée lors des changements de sélection. Tout accès disque, import, catalogue, permission et SQLite est exécuté en Rust, sur un thread de stockage. Le JavaScript de présentation n’a aucun accès arbitraire au disque.
+## État du projet et plateformes
 
-macOS **14+** est requis : `with_data_store_identifier` utilise un WKWebsiteDataStore persistant distinct par UUID. Aucun repli vers le profil partagé n’est autorisé sur les anciennes versions. Le cœur est organisé pour les futurs adaptateurs Windows/Linux ; le lanceur reste volontairement désactivé sur ces plateformes jusqu’à validation de leur confinement, origine et destruction des profils.
+- **macOS 14 ou ultérieur** : le lanceur utilise WKWebView et ses magasins de données identifiés par application. Le contrôle de version refuse les anciennes versions de macOS plutôt que de revenir silencieusement à un magasin partagé.
+- **Linux** : prise en charge **expérimentale**, avec GTK 3 et WebKitGTK 4.1. La compilation et le scénario graphique ont été exécutés sous Fedora 45, KDE Plasma et Wayland avec l'environnement Podman fourni. Voir les vérifications locales en fin de document. Cette validation n'est pas une certification de toutes les distributions ni de propriétés identiques à WKWebView.
+- **Windows** : aucune procédure de lancement prise en charge n'est fournie ici. Le caractère multiplateforme des dépendances ne garantit pas celui du lanceur.
 
-Documentation officielle vérifiée : [Wry](https://docs.rs/wry/0.57.2/wry/struct.WebViewBuilder.html), [Tao](https://docs.rs/tao/0.37.0/tao/), [rusqlite 0.42](https://docs.rs/rusqlite/0.42.0/rusqlite/), [tempfile 3.27](https://docs.rs/tempfile/3.27.0/tempfile/struct.NamedTempFile.html), [rfd 0.17.2](https://docs.rs/rfd/0.17.2/rfd/), [muda 0.21.2](https://docs.rs/muda/0.21.2/muda/). Cargo.lock fixe les versions transitives. SQLite est embarqué.
+La présence de tests dans le dépôt ne signifie pas qu'ils ont été exécutés avec succès sur toutes ces plateformes. Les commandes de validation sont détaillées plus bas, sans résultat présumé.
 
-Les sources Swift n’étaient pas présentes. Les signatures JavaScript demandées sont conservées. Différences explicites : macOS 14 minimum, iframes et nouvelles fenêtres bloquées, icônes raster uniquement (pas SVG), limite de 32 Mio par fichier. Le réseau des scripts reste soumis à CORS ; bloquer les navigations distantes ne bloque pas fetch.
+## Fonctionnalités
 
-## Prérequis
-
-- macOS 14 ou ultérieur et session graphique ouverte.
-- Xcode/Command Line Tools : `xcode-select --install` si nécessaire.
-- Rust **1.90+**, Cargo ; Node **22+** pour les tests de l’API autonome.
-- Premier téléchargement des dépendances : accès Internet.
-
-Une chaîne Rust locale est disponible dans `.toolchain/` sur ce poste. `scripts/cargo-local.sh` la détecte sans modifier votre configuration globale ; sur un autre poste il utilise Cargo du PATH.
+- Import d'un dossier contenant `index.html` à sa racine, par une boîte de dialogue native.
+- Copie du dossier dans la bibliothèque : le dossier d'origine n'est pas utilisé comme stockage de travail.
+- Nom issu du manifeste web local (`name`, puis `short_name`), du titre HTML, ou du nom du dossier.
+- Recherche d'une icône locale parmi les liens HTML, le manifeste et `favicon.ico`.
+- Ouverture de plusieurs applications, changement d'application active et fermeture des vues.
+- Réorganisation de la bibliothèque et épinglage de la barre latérale.
+- Mise à jour du code d'une application existante sans changer son identifiant ni supprimer son espace de données.
+- Suppression d'une application et de ses données, avec suivi des suppressions à reprendre.
+- Guide intégré, bloc-notes de démonstration, export de la bibliothèque JavaScript `webdesk-local.js` et inspecteur de développement.
 
 ## Compiler et lancer
 
+### Prérequis communs
+
+- Rust **1.90 ou ultérieur** avec Cargo, conformément à `Cargo.toml` et à l'édition Rust 2024.
+- Les outils de compilation natifs de la plateforme.
+- Node.js avec npm pour régénérer la bibliothèque JavaScript et exécuter ses tests. Node.js n'est pas requis pour exécuter le programme Rust déjà compilé.
+
+Le dépôt fournit `Cargo.lock` et une copie locale modifiée de Wry dans `vendor/wry-0.57.2`, sélectionnée par `[patch.crates-io]`. Conserver ce dossier lors d'une compilation. SQLite est compilé avec `rusqlite` et son option `bundled`.
+
+Depuis la racine du dépôt :
+
 ```sh
-./scripts/cargo-local.sh build --locked
-./scripts/cargo-local.sh run --locked
+cargo build --release --locked
+cargo run --release --locked
 ```
 
-Dans l’application, utilisez « Essayer le bloc-notes », ou importez un dossier avec `index.html` à sa racine. Aucune chaîne de compilation web n’est lancée. Menu contextuel par clic droit ou Maj+F10 ; Cmd+B réaffiche la bibliothèque. Les commandes natives Édition prennent en charge copier/coller, annuler/rétablir. Les contrôles de fenêtre macOS et le menu Présentation gèrent le plein écran.
+Le programme produit est `target/release/webdesk`. Le lancement nécessite une session graphique et les bibliothèques natives correspondantes.
 
-## Tester
+### Fedora : procédure expérimentale
+
+Installer les dépendances natives de GTK, WebKitGTK et des dialogues, ainsi que les outils de construction :
 
 ```sh
-./scripts/cargo-local.sh test --all-targets --locked
-npm ci --ignore-scripts
-npm test
-./scripts/cargo-local.sh fmt --all -- --check
-./scripts/cargo-local.sh clippy --all-targets --locked -- -D warnings
-./scripts/cargo-local.sh run --locked -- --smoke-test
+sudo dnf install -y \
+  rust cargo rustfmt clippy \
+  gcc gcc-c++ make pkgconf-pkg-config \
+  gtk3-devel webkit2gtk4.1-devel \
+  openssl-devel
+
+rustc --version
+cargo --version
+pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
+cargo build --release --locked
+./target/release/webdesk
 ```
 
-Le test graphique utilise un stockage temporaire et deux UUID de test. Il passe réellement par WKWebView et le pont natif : fichiers, SQLite, confinement, isolation entre applications, mise à jour et conservation du profil navigateur, fermeture/réouverture et nettoyage des profils. Une session graphique est nécessaire ; le bac à sable de certains agents ne donne pas accès à NSScreen.
+La chaîne Rust doit respecter la version minimale même si les paquets de la distribution sont plus anciens. Les dépendances transitives exactes et leur disponibilité restent à vérifier sur la version de Fedora utilisée.
 
-Les tests Node utilisent `fake-indexeddb` et vérifient les transactions, les erreurs et le contrat de l’API ; ils ne remplacent pas une campagne de compatibilité Safari/Firefox/Chrome ni des tests de quotas réels.
+Une compilation dans un conteneur ne valide pas le lancement sur le bureau hôte. Les vues GTK, les dialogues de sélection, les menus, l'inspecteur, la persistance et la suppression des profils doivent faire l'objet d'essais graphiques séparés. Aucun raccourci de bureau Linux ni paquet de distribution n'est produit par les commandes ci-dessus.
 
-## Distribuer sur macOS
+### Fedora avec Podman : environnement fourni
+
+Les scripts suivants permettent de construire et lancer dans un conteneur Fedora 45 sans installer Rust et les bibliothèques de développement sur l'hôte. Ils nécessitent Podman configuré sans privilèges, un accès réseau pour créer l'image et un dépôt situé sous le dossier personnel de l'utilisateur.
+
+```sh
+./scripts/linux-container.sh image
+./scripts/linux-container.sh build
+./scripts/linux-container.sh test
+./scripts/linux-container.sh run
+
+# Installer une entrée dans le menu des applications et sur le bureau
+./scripts/install-desktop.sh
+```
+
+L'image s'appelle `localhost/webi-fedora:45` et sa recette est `scripts/Containerfile.fedora`. La compilation produit toujours `target/release/webdesk` dans le dépôt. La commande `test` exécute les tests Rust de toutes les cibles en mode `release`, les tests JavaScript de l'API, puis les contrôles syntaxiques et tests spécifiques à Pixel Atelier. La commande `cargo` permet de transmettre d'autres arguments à Cargo, par exemple `./scripts/linux-container.sh cargo check --locked`.
+
+Le lanceur transmet la session Wayland ou, à défaut, X11, ainsi que D-Bus et le dossier d'exécution utilisateur. Il monte le **dossier personnel entier en lecture et écriture**, conserve les données utilisateur et place le cache Cargo dans `~/.cache/webi/cargo`. Il désactive l'étiquetage SELinux du conteneur pour ces montages. Ce conteneur est un environnement de compatibilité, **pas une sandbox de sécurité**. Le partage des données et de la session graphique doit être accepté en connaissance de cause.
+
+Le script de raccourci utilise `xdg-user-dir`, installe l'icône et une entrée dans le répertoire d'applications utilisateur, puis copie `WebDesk.desktop` sur le bureau. Ce raccourci dépend de l'emplacement actuel du dépôt et du lanceur conteneur. Le lancement depuis ce fichier a été vérifié sur KDE Plasma, ainsi que l'affichage de la fenêtre WebDesk.
+
+### macOS : application `.app`
+
+Installer les outils de ligne de commande Xcode, puis exécuter :
 
 ```sh
 ./scripts/bundle-macos.sh
 open dist/WebDesk.app
-codesign --verify --deep --strict --verbose=2 dist/WebDesk.app
 ```
 
-Le script produit un bundle `.app` autonome, signé ad hoc par défaut. Pour une signature Developer ID :
+Le script définit `MACOSX_DEPLOYMENT_TARGET=14.0`, compile en mode optimisé avec le verrou Cargo, crée `dist/WebDesk.app` et signe l'application. Par défaut, la signature est locale, avec l'identité `-`. Une identité différente peut être fournie par `WEBDESK_SIGN_IDENTITY`. Ce script ne réalise pas de notarisation.
+
+Les scripts macOS utilisent `scripts/cargo-local.sh`, qui privilégie une chaîne Rust située dans `.toolchain/` lorsqu'elle existe, sinon le Cargo du système.
+
+## Utiliser la bibliothèque
+
+1. Préparer un dossier contenant un `index.html` à sa racine, avec ses ressources locales.
+2. Choisir **Importer une application**, puis sélectionner ce dossier.
+3. Ouvrir l'application depuis la bibliothèque. WebDesk sert la copie importée sous une origine propre à son identifiant.
+4. Pour remplacer son code, utiliser la mise à jour de cette entrée plutôt que créer un nouvel import.
+
+Un nouvel import crée une nouvelle identité et de nouveaux espaces de stockage, même si le dossier est identique. Une mise à jour remplace la révision des sources, mais conserve les fichiers de données et la base documentaire. Les modifications faites via `webdesk.source` appartiennent à la révision courante et peuvent donc disparaître lors de la prochaine mise à jour.
+
+La suppression retire d'abord l'entrée du catalogue et enregistre une suppression en attente. Le nettoyage est repris au redémarrage s'il n'a pas abouti. C'est une suppression logique et de fichiers, pas un effacement sécurisé des supports ou des sauvegardes.
+
+## Démonstrations
+
+### Bloc-notes
+
+Le bouton de démonstration intégré importe un petit bloc-notes embarqué. Le dossier `demo/notepad` peut aussi être importé directement. Le texte est enregistré dans `notes.txt` avec `webdesk.fs` et reste disponible après fermeture et mise à jour de l'application.
+
+Pour essayer la même page dans un navigateur :
 
 ```sh
-WEBDESK_SIGN_IDENTITY='Developer ID Application: Votre Nom (TEAMID)' ./scripts/bundle-macos.sh
+python3 -m http.server 8080 --directory demo/notepad
 ```
 
-Pour distribuer hors de votre poste, un compte Apple Developer, votre certificat et la notarisation sont nécessaires. Après configuration d’un profil `notarytool` nommé `webdesk-notary` :
+Ouvrir ensuite `http://localhost:8080`. La page charge `webdesk-local.js`, qui utilise le stockage du navigateur hors du lanceur natif.
+
+### Pixel Atelier
+
+Le dossier au nom historique `demo/pixelPefect` contient **Pixel Atelier**, un éditeur de pixels avec sprites 64 × 64, calques, animation, carte de tuiles, import d'image avec réduction de palette, historique et bibliothèque de projets.
+
+- Dans WebDesk, importer **`demo/pixelPefect/dist`**, pas son dossier parent.
+- Les projets utilisent `webdesk.fs` lorsqu'il est disponible, sous `pixelatelier/projects/p-<identifiant>.pixel.json`.
+- Dans un navigateur classique, la démonstration utilise son propre stockage local et ses brouillons de récupération. Elle n'importe pas automatiquement la bibliothèque de projets native.
+
+Pour le lancer séparément :
 
 ```sh
-ditto -c -k --keepParent dist/WebDesk.app dist/WebDesk.zip
-xcrun notarytool submit dist/WebDesk.zip --keychain-profile webdesk-notary --wait
-xcrun stapler staple dist/WebDesk.app
+npm --prefix demo/pixelPefect run dev
 ```
 
-Ces commandes de notarisation ne sont pas exécutées par le projet. Pour Intel, installez la cible `x86_64-apple-darwin`, compilez avec `cargo build --release --locked --target x86_64-apple-darwin`, puis adaptez le chemin du binaire dans le bundle. Le livrable testé ici est Apple Silicon ; aucun binaire universel n’est annoncé.
+Cette commande utilise Python 3 pour servir `dist` sur `http://localhost:5173`.
 
-## Stockage et transactions
+## API JavaScript, version 2
 
-Le dossier est celui de `directories::ProjectDirs::from("fr", "WebDesk", "WebDesk")`, généralement `~/Library/Application Support/fr.WebDesk.WebDesk` sur macOS. Il contient :
+Dans une application native autorisée, WebDesk injecte `window.webdesk` dans le document principal. Les méthodes sont asynchrones, renvoient des promesses et signalent les erreurs par rejet. L'API comporte trois espaces :
 
-```text
-library.json
-webdesk.lock
-apps/<UUID>/
-  revisions/<UUID-révision>/index.html
-  data/
-  documents.sqlite                  # créé au premier appel valide
-```
-
-Un verrou exclusif protège le catalogue contre plusieurs processus. Les révisions sont préparées dans un dossier temporaire avant validation du catalogue ; une mise à jour ratée laisse la révision précédente utilisable. Le renommage atomique est le point de validation. Les fichiers temporaires sont synchronisés avant le renommage ; la synchronisation du répertoire après renommage est tentée, sans retourner un faux échec après validation. La résistance à une coupure physique dépend aussi du système de fichiers.
-
-Les données et SQLite ne sont jamais dans les sources. Une mise à jour conserve UUID, data, SQLite et profil navigateur ; les modifications de `source` sont remplacées avec la révision. Les opérations sont sérialisées sur un thread distinct de l’interface. La fermeture invalide immédiatement la session ; la file termine l’opération en cours, puis rejette les demandes de l’ancienne instance. La fermeture termine la navigation vers une page vide avant de libérer WKWebView, afin que WebKit libère son profil. La suppression inscrit une intention persistante et reprend les nettoyages interrompus au lancement suivant.
-
-Les profils navigateur sont gérés par WebKit, hors des API fichiers. Leurs chemins internes ne sont pas supposés ni supprimés manuellement.
-
-## Sécurité et dépendance Wry
-
-`vendor/wry-0.57.2` contient la version publiée et ses licences. Une modification du délégué WKScriptMessageHandler vérifie **côté natif** `frameInfo.isMainFrame()` avant de transmettre un message à Rust ; les URL absentes sont refusées sans unwrap. Le callback Rust attache les droits à la session capturée, contrôle l’origine et l’état ouvert, sans utiliser d’identifiant applicatif envoyé par JavaScript. Une CSP bloque aussi les frames et objets embarqués ; les navigations et nouvelles fenêtres sont contrôlées séparément.
-
-Les chemins refusent NUL, absolus, `..`, antislash, ADS et noms Windows réservés. Chaque composant existant est contrôlé avec symlink_metadata. Les API ne créent jamais de liens. Le stockage privé est réservé à l’utilisateur (0700). Le modèle protège contre les sites importés ; un processus natif malveillant exécuté sous le même compte peut altérer le stockage ou provoquer une course avec les vérifications de chemins. Il ne constitue pas une frontière contre un compte macOS compromis.
-
-## Organisation
-
-| Fichier | Responsabilité |
+| Espace | Usage natif |
 | --- | --- |
-| `src/library.rs` | Catalogue atomique, révisions, ordre, préférences et suppression |
-| `src/import.rs` | Copie sans liens, métadonnées locales sans JavaScript/réseau |
-| `src/webviews.rs` | Origines, profils, ressources et instances WKWebView |
-| `src/bridge.rs` | Session émettrice, permissions et réponses typées |
-| `src/files.rs` | Confinement, encodages, écritures atomiques |
-| `src/documents.rs` | Validation, limites, requêtes SQLite paramétrées |
-| `src/main.rs` | Boucle native, menus et thread de stockage |
-| `assets/ui.html`, `assets/guide.html` | Présentation française et guide intégré |
-| `assets/api.js` | Contrat JavaScript commun aux deux transports |
-| `assets/browser.js`, `assets/webdesk-local.js` | Adaptateur navigateur et script exportable |
-| `demo/notepad/` | Bloc-notes utilisant `fs` pour notes.txt |
-| `tests/` | Tests Rust et IndexedDB |
+| `webdesk.fs` | Fichiers persistants propres à l'application, conservés lors des mises à jour. |
+| `webdesk.source` | Lecture et modification de la copie des sources de la révision courante. |
+| `webdesk.db` | Documents JSON stockés dans une base SQLite propre à l'application. |
 
-## API autonome et documentation
+### Fichiers
 
-Le guide intégré documente toutes les API et propose l’export de `webdesk-local.js`. Une version Markdown est disponible dans [docs/API.md](docs/API.md). Le même guide est dans `assets/guide.html` et peut être consulté dans un navigateur. Pour régénérer le script exportable après modification des sources :
+Les mêmes méthodes existent dans `fs` et `source` :
+
+| Méthode | Résultat |
+| --- | --- |
+| `readFile(chemin, encodage = 'utf8')` | Contenu sous forme de chaîne. |
+| `writeFile(chemin, contenu, encodage = 'utf8')` | Écrit le contenu et renvoie `null`. |
+| `readDirectory(chemin = '')` | Liste triée de `{ name, isDirectory }`. |
+| `mkdir(chemin)` | Crée les répertoires nécessaires et renvoie `null`. |
+| `exists(chemin)` | Booléen. |
+| `remove(chemin)` | Supprime un fichier ou un dossier récursivement, puis renvoie `null`. |
+
+Les encodages acceptés sont `utf8` et `base64`. Les chemins sont relatifs à l'espace choisi. Les chemins absolus, les segments `..`, les antislashs, les deux-points, les caractères NUL et certains noms non portables sont refusés. La suppression de la racine est interdite. La lecture et l'écriture d'un fichier sont limitées à **32 Mio**.
+
+```js
+await webdesk.fs.writeFile('notes/bonjour.txt', 'Bonjour !');
+const texte = await webdesk.fs.readFile('notes/bonjour.txt');
+const fichiers = await webdesk.fs.readDirectory('notes');
+```
+
+### Documents JSON
+
+| Méthode | Résultat |
+| --- | --- |
+| `db.set(collection, id, objet)` | Crée ou remplace le document entier et renvoie son identifiant. |
+| `db.get(collection, id)` | Objet JSON, ou `null` s'il est absent. |
+| `db.del(collection, id)` | `true` si un document a été supprimé, sinon `false`. |
+| `db.list()` | Noms des collections contenant des documents. |
+| `db.list(collection, { limit = 100, offset = 0 })` | Liste de `{ id, payload }`, triée par identifiant en ordre binaire UTF-8. |
+
+Les collections et identifiants sont des chaînes non blanches de **512 octets UTF-8 maximum**, sans NUL. La charge utile doit devenir un objet JSON après sérialisation, pas un tableau ou une valeur primitive. Sa taille maximale est de **1 Mio**. La pagination accepte `limit` de 1 à 1000 et un `offset` entier sûr positif ou nul. Les réponses documentaires sont limitées à **8 Mio**, ce qui peut imposer une limite de pagination plus petite.
+
+```js
+await webdesk.db.set('notes', 'accueil', { titre: 'Bienvenue', texte: 'Bonjour' });
+const note = await webdesk.db.get('notes', 'accueil');
+const page = await webdesk.db.list('notes', { limit: 20, offset: 0 });
+```
+
+### Utiliser l'API dans un navigateur
+
+Copier `assets/webdesk-local.js` à côté de l'application, ou l'exporter depuis WebDesk, puis le charger avant le code applicatif :
+
+```html
+<script src="./webdesk-local.js" data-webdesk-app="mon-application"></script>
+```
+
+Le script conserve l'API native de version 2 lorsqu'elle existe. Sinon, il fournit une implémentation reposant sur IndexedDB, avec un marqueur de projet dans `localStorage`. L'identité par défaut dépend de l'origine et du dossier du script. L'attribut `data-webdesk-app` permet de fixer cette identité dans une même origine.
+
+**Différences importantes avec le mode natif :**
+
+- Utiliser HTTP ou HTTPS, par exemple avec un serveur local. Les opérations de stockage refusent `file://`.
+- Les fichiers et documents restent dans le profil du navigateur et ne se synchronisent pas avec la bibliothèque native.
+- Les quotas, la navigation privée et l'effacement des données du navigateur affectent la persistance. Une erreur de stockage est propagée, sans repli silencieux en mémoire.
+- Une lecture `source.readFile` absente du cache peut charger une ressource HTTP relative au dossier du script, sans accepter les redirections, puis la mettre en cache.
+- Les écritures de `source` restent virtuelles dans IndexedDB. Elles ne modifient jamais le serveur. `source.exists` et `source.readDirectory` ne découvrent que les entrées virtuelles déjà présentes, pas tous les fichiers du serveur.
+- La séparation par projet est une convention de stockage au sein d'une origine, pas une frontière de sécurité entre scripts de cette même origine.
+
+Pour régénérer le script distribué à partir de `assets/api.js` et `assets/browser.js` :
 
 ```sh
 npm run build:local
 ```
 
-Chargez-le avant les scripts applicatifs, sans async/defer :
+Cette commande actualise également la copie du bloc-notes.
 
-```html
-<script src="./webdesk-local.js"></script>
-<script src="./app.js"></script>
+## Stockage et architecture
+
+Le répertoire de données est obtenu par `directories::ProjectDirs` avec l'identité `fr / WebDesk / WebDesk`. Son emplacement dépend de la plateforme et de son environnement. Sous Linux, il suit notamment les conventions de répertoires de données XDG.
+
+```text
+bibliothèque/
+├── library.json
+├── webdesk.lock
+└── apps/
+    └── <identifiant>/
+        ├── revisions/<révision>/
+        ├── data/
+        └── documents.sqlite
 ```
 
-L’attribut `data-webdesk-app="identité"` est facultatif. Par défaut, l’origine et le dossier du script définissent le projet. IndexedDB stocke les documents et deux espaces virtuels séparés ; localStorage conserve ses métadonnées. Les erreurs de stockage sont rejetées sans repli mémoire. Les transactions doivent être validées avant résolution des écritures.
+Le catalogue conserve l'ordre des applications, l'état épinglé et les suppressions en attente. Un verrou empêche deux instances de modifier simultanément la même bibliothèque. Les imports préparent une nouvelle révision avant de publier le catalogue. Les fichiers écrits via l'API utilisent un fichier temporaire puis un renommage.
 
-Les modifications de source sont virtuelles : elles ne modifient ni le serveur ni les ressources chargées directement par les balises HTML. Seuls les fichiers lus ou créés apparaissent dans source.readDirectory ; source.readFile récupère par HTTP et met en cache un fichier inconnu. Quotas, mode privé, suppression des données et changements d’origine peuvent affecter la persistance. Il n’y a aucune synchronisation avec le stockage natif. `file://` est refusé : servez votre dossier en HTTP.
+Les données navigateur natives, telles que `localStorage` et IndexedDB, sont distinctes de `data/` et de `documents.sqlite`. Sur macOS, elles sont associées à un magasin WKWebView identifié par l'UUID de l'application. Sous Linux, un contexte WebKitGTK persistant est conservé par UUID dans `browser-profiles/<UUID>/` à la racine de la bibliothèque. La suppression attend la confirmation du nettoyage par WebKit avant de retirer ce dossier.
 
-## Validations et limites
+La fermeture normale sous Linux retire d'abord les documents actifs, attend les événements de navigation et un aller-retour au gestionnaire de données WebKit avant de quitter la boucle native. Ce mécanisme a été ajouté après qu'un test interprocessus a révélé la perte de `localStorage` lors d'une sortie trop rapide. Il ne garantit pas la conservation des toutes dernières écritures en cas de SIGKILL, de crash ou de coupure de courant.
 
-Voir [docs/VALIDATION.md](docs/VALIDATION.md) pour les résultats réellement exécutés et les vérifications restantes. L’inspecteur est compilé avec la fonctionnalité `devtools`, y compris en release ; son accès dépend des politiques système. Aucune simulation de SQLite ou du stockage natif n’est utilisée.
+| Emplacement | Rôle |
+| --- | --- |
+| `src/main.rs`, `src/webviews.rs` | Fenêtre, menus, vues web, cycle de vie et ressources locales. |
+| `src/library.rs`, `src/import.rs` | Catalogue, imports, métadonnées et révisions. |
+| `src/files.rs`, `src/documents.rs` | Accès aux fichiers et base documentaire SQLite. |
+| `src/bridge.rs` | Autorisation des origines, sessions et échanges avec JavaScript. |
+| `assets/` | Interface, guide, API et scénarios de vérification graphique. |
+| `tests/` | Tests Rust et tests de l'API navigateur. |
+| `demo/` | Bloc-notes et Pixel Atelier. |
+| `vendor/wry-0.57.2/` | Dépendance Wry locale utilisée par Cargo. |
+
+## Sécurité et limites
+
+WebDesk exécute le JavaScript des applications importées. **Importer uniquement des applications auxquelles vous faites confiance.**
+
+Les protections applicatives comprennent le confinement des chemins, le refus des liens symboliques et fichiers spéciaux à l'import, la vérification de l'origine des appels natifs, la désactivation des sessions fermées et le rejet des réponses d'anciennes générations de vues. La navigation est restreinte à l'origine de l'application et les nouvelles fenêtres sont refusées. Les ressources locales ajoutent une politique interdisant les cadres et objets intégrés ainsi que `nosniff`. Le pont JavaScript natif n'est installé que dans le document principal autorisé.
+
+Ces mesures ne constituent **pas** une sandbox du système d'exploitation ni une garantie contre une vulnérabilité du moteur web. En particulier :
+
+- La politique de contenu ne bloque pas toutes les requêtes réseau. Les scripts et ressources distants ne sont pas globalement interdits, et les données accessibles à une application peuvent être transmises par son code.
+- Il n'existe pas de dialogue de permission par opération de l'API : une application autorisée peut modifier ses sources, ses fichiers et ses documents.
+- Les limites par fichier ou document ne sont pas un quota global de disque ou de mémoire. L'import n'a pas de limite globale de volume.
+- Les vérifications de liens symboliques supposent une bibliothèque privée. Elles ne protègent pas contre toutes les courses avec un autre processus local modifiant directement les fichiers.
+- Les fichiers et bases ne sont pas chiffrés par WebDesk. Prévoir des sauvegardes adaptées.
+- L'inspecteur macOS utilise une API privée de WebKit pour détacher sa fenêtre. Son comportement peut varier avec le système et n'offre aucune garantie de distribution sur une boutique.
+- Les propriétés d'isolation, de suppression des profils et de navigation doivent être réévaluées sur Linux. Ne pas supposer qu'elles sont identiques à celles de WKWebView.
+
+## Vérifications disponibles
+
+Ces commandes sont à exécuter sur l'environnement cible. Cette documentation décrit leur couverture, sans annoncer de succès non vérifié.
+
+```sh
+# Cœur Rust, sans demander le lancement graphique du binaire
+cargo test --lib --test core --locked
+
+# API navigateur avec IndexedDB simulée
+npm ci
+npm test
+
+# Analyse syntaxique et tests propres à Pixel Atelier
+npm --prefix demo/pixelPefect run check
+npm --prefix demo/pixelPefect test
+```
+
+- `tests/core.rs` couvre notamment les chemins portables, les liens symboliques sur Unix, les écritures et encodages, le contrat documentaire et ses limites, l'isolation des espaces, les mises à jour et leurs échecs, la fermeture des sessions, les suppressions différées, les métadonnées, le verrou du catalogue et la conservation des valeurs JSON JavaScript.
+- `tests/browser.test.mjs` utilise `node:test`, un contexte JavaScript simulé et `fake-indexeddb`. Il couvre les espaces de fichiers, la persistance, la pagination, les limites, le cache HTTP des sources, les erreurs de stockage, les transactions annulées et l'identité des projets. Ce n'est pas un test dans un vrai navigateur ou dans WebKitGTK.
+- Les tests de Pixel Atelier couvrent l'import d'image, l'empilement sur la carte, le stockage et l'interface des projets, l'ordre et le renommage des sprites ainsi que la suppression avec annulation.
+
+Le lanceur contient également un scénario graphique qui utilise une bibliothèque temporaire :
+
+```sh
+cargo run --locked -- --smoke-test
+```
+
+Ce scénario vise les API natives et navigateur dans le moteur embarqué, l'inspecteur et le menu contextuel, la fermeture, la réouverture, la mise à jour, l'isolation et la suppression. Il nécessite une session graphique. Le port Linux ajoute un contrôle du pont natif depuis une iframe d'origine opaque et utilise les dossiers des profils WebKitGTK pour vérifier leur suppression.
+
+Sous Linux, un test distinct vérifie `localStorage` et IndexedDB après un véritable arrêt et redémarrage du processus :
+
+```sh
+PROFILE_DIR=$(mktemp -d "$HOME/.cache/webdesk-profile-test.XXXXXX")
+./scripts/linux-container.sh run --smoke-profile-write "$PROFILE_DIR"
+./scripts/linux-container.sh run --smoke-profile-read "$PROFILE_DIR"
+```
+
+Le premier passage refuse un dossier non vide, le second exige le marqueur de ce test. Ces modes n'ouvrent pas la bibliothèque utilisateur. Les deux processus doivent respectivement afficher `PROFILE_WRITE: PASS` et `PROFILE_READ_AFTER_RESTART: PASS`.
+
+### Vérifications locales effectuées
+
+Sur Fedora 45 avec l'image Podman fournie, le 25 décembre 2026 :
+
+- Rust 1.100.1 : compilation `release` réussie et **12 tests** du cœur réussis avec `cargo test --release --all-targets --locked`.
+- Le scénario `--smoke-test` réussit dans WebKitGTK : API natives et navigateur, iframe opaque, inspecteur, menu contextuel, mise à jour, isolation entre deux applications, fermeture/réouverture et suppression des profils.
+- Node.js 22.23.4 : les **9 tests** de l'API navigateur réussissent.
+- Pixel Atelier : les contrôles syntaxiques et les **7 suites** de régression réussissent.
+- Persistance navigateur après arrêt complet : **5 cycles écriture/redémarrage/lecture** réussis, pour `localStorage` et IndexedDB. Un contrôle négatif sur un ancien profil incomplet échoue comme attendu.
+- Analyse statique : `cargo clippy --release --all-targets --locked -- -D warnings` réussit.
+- Les scripts shell passent `bash -n` et les sources Rust passent `cargo fmt --all -- --check`.
+- Le raccourci `~/Bureau/WebDesk.desktop`, son entrée de menu et l'icône SVG ont été installés. `desktop-file-validate` ne signale pas d'erreur et un lancement réel par `gio launch` affiche correctement l'application.
+
+Les commandes `./scripts/linux-container.sh build` et `./scripts/linux-container.sh test` ont été exécutées avec succès sur la version finale. Les essais ne couvrent pas encore toutes les distributions, X11, toutes les interactions des dialogues natifs ni une nouvelle campagne macOS. Des messages concernant les modules d'intégration KDE absents du conteneur et des avertissements de raccourcis GTK à la destruction peuvent apparaître sur stderr, sans échec des scénarios vérifiés. Les tests simulés ne remplacent pas les contrôles dans le moteur embarqué.
+
+## Licence
+
+Voir le fichier [LICENSE](LICENSE). Les dépendances, dont la copie locale de Wry, conservent leurs propres avis de licence.
