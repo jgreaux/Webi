@@ -1,5 +1,23 @@
 const vm=require('vm'),fs=require('fs'),assert=require('assert');const elements=new Map();const context={clearRect(){},drawImage(){},fillRect(){},getImageData(){return {data:[169,198,91,255]}}};function el(){return {value:'',style:{},dataset:{},classList:{toggle(){},add(){},remove(){}},parentElement:{clientWidth:800},clientWidth:800,firstChild:{},children:[],getContext:()=>context,append(...a){this.children.push(...a)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(){},removeAttribute(){},getBoundingClientRect(){return {left:0,top:0,width:448,height:448}},setPointerCapture(){},showModal(){this.open=true},close(){this.open=false},click(){this.onclick?.()},toBlob(fn){fn({})}}}const document={getElementById(id){if(!elements.has(id))elements.set(id,el());return elements.get(id)},createElement:el,createTextNode:s=>s,querySelectorAll(){return []},addEventListener(){}};const sandbox={PixelImport:require('../dist/pixel-import.js'),document,localStorage:{getItem(){return null},setItem(){}},window:{},setTimeout(){},setInterval(){},clearInterval(){},Blob,URL:{createObjectURL(){return 'blob:x'},revokeObjectURL(){}},prompt(){},console};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../dist/app.js'),'utf8'),sandbox);vm.runInContext(`
 function check(condition,message){if(!condition)throw Error(message);}
+function touch(pointerId,clientX){return {pointerId,pointerType:'touch',button:0,clientX,clientY:1,preventDefault(){}};}
+setMode('sprite');
+// The mock canvas displays each sprite pixel at 7 CSS pixels.
+for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
+  let saves=0;projectPersistence=()=>saves++;
+  canvas.onpointerdown(touch(1,1));
+  canvas.onpointerdown(touch(2,71));canvas.onpointermove(touch(2,78));
+  check(pixels()[10]===null&&pixels()[11]===null,'A second finger must not draw');
+  canvas[end](touch(2,78));canvas.onpointermove(touch(1,15));
+  check(saves===0,'A second finger must not commit the stroke');
+  check(pixels()[0]===color&&pixels()[2]===color,end+' from another finger must not end the stroke');
+  canvas[end](touch(1,15));canvas.onpointermove(touch(1,22));
+  check(pixels()[3]===null,end+' from the active finger must end the stroke');
+  check(history.length===1&&saves===1,'One history entry and one save per stroke');
+  undo();check(pixels()[0]===null&&pixels()[2]===null,'Undo removes the entire stroke');
+}
+projectPersistence=null;
+
 setMode('map');
 check(valid(state),'Legacy projects remain valid');
 const beforeImport=JSON.stringify(state),spriteCountBefore=state.sprites.length;
@@ -11,16 +29,16 @@ check(valid(state),'Imported sprite validates and can be saved');undo();check(JS
 state.map[0]=1; active=2; setTool('pencil');paint([0,0]);
 check(state.map[0].join(',')==='1,2','Append over a legacy tile');
 paint([0,0]);check(state.map[0].join(',')==='1,2,2','Repeated clicks can stack the same sprite');
-canvas.onpointerdown({button:0,pointerId:1,clientX:100,clientY:10});
+canvas.onpointerdown(touch(1,100));
 const length=state.map[1].length;
-canvas.onpointermove({clientX:101,clientY:11});
-canvas.onpointermove({clientX:160,clientY:11});
-canvas.onpointermove({clientX:101,clientY:11});
+canvas.onpointermove(touch(1,101));
+canvas.onpointermove(touch(1,160));
+canvas.onpointermove(touch(1,101));
 check(state.map[1].length===length,'Only one addition per cell during a gesture');
-finish();canvas.onpointerdown({button:0,pointerId:2,clientX:100,clientY:10});finish();
+canvas.onpointerup(touch(1,101));canvas.onpointerdown(touch(2,100));canvas.onpointerup(touch(2,100));
 check(state.map[1].length===length+1,'New gesture allows another addition');
 const beforeClear=JSON.stringify(state);$('mapClear').onclick();
-canvas.onpointerdown({button:0,pointerId:3,clientX:100,clientY:10});finish();
+canvas.onpointerdown(touch(3,100));canvas.onpointerup(touch(3,100));
 check(state.map[1].length===0,'Clear removes the whole stack');
 undo();check(JSON.stringify(state)===beforeClear,'Undo restores the complete stack');redo();
 check(state.map[1].length===0,'Redo clears the complete stack');

@@ -14,7 +14,10 @@ async function saveCurrentProject(){
 }
 projectPersistence=()=>{
   try{localStorage.setItem('pixelatelier-recovery',JSON.stringify({id:projectId,project:state}));}catch{}rememberProject();clearTimeout(projectSaveTimer);projectStatus('Brouillon local · en attente');
-  projectSaveTimer=setTimeout(()=>{saveCurrentProject().catch(()=>{});},700);
+  projectSaveTimer=setTimeout(()=>{
+    // A new stroke may have started since this timer was set. Its finish() schedules the next save.
+    if(drawingPointer===null)saveCurrentProject().catch(()=>{});
+  },700);
 };
 function activateProject(id,project){
   clearTimeout(projectSaveTimer);stopPlayback();projectId=id;state=project;active=selectedLayer=playIndex=0;history=[];future=[];onion=false;$('onion').classList.toggle('selected',false);rememberProject();

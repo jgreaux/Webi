@@ -10,6 +10,20 @@ vm.runInContext(`(async()=>{
  if(state.name!=='Import JSON'||projectId===originalId)throw Error('Import must create a separate project');
  const listing=await projectStore.list();if(listing.records.length!==3)throw Error('Missing projects');
  if(typeof $('exportProject').onclick!=='function'||typeof $('download').onclick!=='function')throw Error('Exports missing');
+
+ const timers=new Set();
+ setTimeout=(fn,ms)=>{if(ms===700)timers.add(fn);return fn;};
+ clearTimeout=id=>timers.delete(id);
+ function tick700(){for(const fn of [...timers]){timers.delete(fn);fn();}}
+ const touch=(pointerId,x)=>({pointerId,pointerType:'touch',button:0,clientX:x*7+1,clientY:1,preventDefault(){}});
+ canvas.onpointerdown(touch(1,0));canvas.onpointerup(touch(1,0));
+ if(timers.size!==1)throw Error('The first stroke should schedule a 700 ms autosave');
+ canvas.onpointerdown(touch(2,2));tick700();await projectStore.queue;
+ canvas.onpointermove(touch(2,4));canvas.onpointerup(touch(2,4));
+ if(pixels()[3]!==color||pixels()[4]!==color||history.length!==2)throw Error('Autosave interrupted the next stroke');
+ tick700();const saved=await projectStore.read(projectId);
+ if(JSON.stringify(saved.project)!==JSON.stringify(state))throw Error('Autosave missed the completed stroke');
+
  webdesk.fs.fail=true;const beforeFailure=projectId;const ok=await projectAction(async()=>{await saveCurrentProject();activateProject(secondId,second);});
  if(ok||projectId!==beforeFailure)throw Error('Failed save must prevent switching');
  console.log('PASS: project switching, independent history, JSON import, preserved exports and failed-save protection.');
