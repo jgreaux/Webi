@@ -2,6 +2,13 @@ const vm=require('vm'),fs=require('fs'),assert=require('assert');const elements=
 function check(condition,message){if(!condition)throw Error(message);}
 function touch(pointerId,clientX){return {pointerId,pointerType:'touch',button:0,clientX,clientY:1,preventDefault(){}};}
 setMode('sprite');
+$('canvasWrap').parentElement.clientWidth=390;updateSize();
+const fittedWidth=$('canvasWrap').style.width;
+check($('zoomIn').disabled,'Zoom in stops at the available width');
+$('zoomOut').click();
+check(parseFloat($('canvasWrap').style.width)<parseFloat(fittedWidth),'First tap must zoom out on narrow screens');
+$('zoomIn').click();check($('canvasWrap').style.width===fittedWidth,'Zoom in restores the fitted canvas');
+$('canvasWrap').parentElement.clientWidth=800;$('fit').click();
 // The mock canvas displays each sprite pixel at 7 CSS pixels.
 for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
   let saves=0;projectPersistence=()=>saves++;

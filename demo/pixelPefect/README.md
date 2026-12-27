@@ -17,6 +17,12 @@
 
 Les données restent dans le navigateur utilisé. Exportez régulièrement le projet JSON pour les conserver ailleurs. L’export d’animation se fait en sprite sheet ; pas d’export GIF.
 
+## Dessiner au doigt
+
+Posez un doigt sur la toile et faites-le glisser pour dessiner. Le trait reste sous le contrôle de ce doigt, même si un autre touche la toile. Pour faire défiler la page, commencez le geste en dehors de la toile. Les flèches ↶ et ↷ annulent et rétablissent un trait entier sans déplacer la vue.
+
+Sur téléphone, les outils et la couleur active se trouvent au-dessus de la toile. Le zoom, la taille du pinceau et la palette sont juste en dessous.
+
 ## Import d’image
 
 Le bouton « Image » ouvre une image locale PNG, JPEG, WebP, GIF ou BMP (première image pour un GIF). L’aperçu propose 2, 4, 8 ou 16 couleurs, avec 8 par défaut. Chaque case de la matrice 64 × 64 calcule la moyenne des pixels source, pondérée par leur surface et leur transparence. Une palette réduite est ensuite calculée par découpage médian pondéré. Les proportions sont conservées par centrage et marges transparentes ; une couverture alpha de 50 % ou plus produit un pixel opaque. La validation ajoute un nouveau sprite éditable, sans remplacer les précédents. Limites : 20 Mo et 16 millions de pixels. Tout est traité localement.
