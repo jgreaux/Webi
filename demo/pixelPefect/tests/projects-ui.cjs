@@ -29,13 +29,18 @@ vm.runInContext(`(async()=>{
  tick700();const saved=await projectStore.read(projectId);
  if(JSON.stringify(saved.project)!==JSON.stringify(state))throw Error('Autosave missed the completed stroke');
 
+ $('copyLayer').click();$('duplicateSprite').click();$('pasteLayer').click();
+ tick700();const layered=await projectStore.read(projectId);
+ if(layered.project.sprites.length!==2||layered.project.sprites[1].layers.length!==2)throw Error('Missing sprite and layer copies');
+ if(JSON.stringify(layered.project)!==JSON.stringify(state)||'layerClipboard' in state)throw Error('Layer clipboard must stay out of the project');
  setTool('select');canvas.onpointerdown(touch(3,0));canvas.onpointerup(touch(3,0));
  $('copySelection').click();$('pasteSelection').click();
  canvas.onpointerdown(touch(4,10));canvas.onpointerup(touch(4,10));
  if(selection.preview()[10]!==color)throw Error('Missing floating copy');
  await saveCurrentProject();
- if(JSON.stringify((await projectStore.read(projectId)).project)!==JSON.stringify(saved.project))throw Error('Saved a floating paste');
+ if(JSON.stringify((await projectStore.read(projectId)).project)!==JSON.stringify(layered.project))throw Error('Saved a floating paste');
  activateProject(secondId,second);
+ if(!$('pasteLayer').disabled||layerClipboard!==null)throw Error('Layer clipboard leaked into another project');
  if(!$('pasteSelection').disabled||!$('selectionBox').hidden||selection.preview())throw Error('Selection leaked into another project');
 
  webdesk.fs.fail=true;const beforeFailure=projectId;const ok=await projectAction(async()=>{await saveCurrentProject();activateProject(firstSaved.id,firstSaved.project);});

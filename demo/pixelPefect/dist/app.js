@@ -52,6 +52,7 @@ $('spritePrevious').onclick=()=>reorderSprite(active,active-1);
 $('spriteNext').onclick=()=>reorderSprite(active,active+1);
 function lists(keepSpriteCards=false){
   selection.sync();
+  updateLayerClipboard();
   $('projectName').value=state.name;$('canvasTitle').textContent=mode==='map'?'Map':current().name;$('spriteCount').textContent=state.sprites.length;$('spritePrevious').disabled=active===0;$('spriteNext').disabled=active===state.sprites.length-1;if(!keepSpriteCards){$('sprites').replaceChildren();state.sprites.forEach((s,i)=>{const b=document.createElement('button');b.className='sprite-card'+(i===active?' active':'');const c=document.createElement('canvas');c.width=c.height=64;const text=document.createElement('div'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=s.name;small.textContent=`${String(i+1).padStart(2,'0')} · 64 × 64`;text.append(strong,small);b.append(c,text);b.onclick=()=>{if(active!==i){active=i;selectedLayer=0;}lists(true);};b.ondblclick=()=>openSpriteRename(i);const wrapper=document.createElement('div');wrapper.className='sprite-item';
 const handle=document.createElement('button');handle.className='sprite-drag';handle.textContent='⠿';handle.draggable=true;handle.title='Glisser pour déplacer '+s.name;handle.setAttribute('aria-label','Déplacer '+s.name+' par glisser-déposer');
 handle.ondragstart=e=>{draggedSprite=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i));wrapper.classList.add('dragging');};
@@ -59,7 +60,18 @@ handle.ondragend=()=>{draggedSprite=null;clearSpriteDrop();};
 wrapper.ondragover=e=>{if(draggedSprite===null)return;e.preventDefault();e.dataTransfer.dropEffect='move';clearSpriteDrop();const r=wrapper.getBoundingClientRect();wrapper.classList.add(e.clientX<r.left+r.width/2?'drop-before':'drop-after');};
 wrapper.ondragleave=()=>wrapper.classList.remove('drop-before','drop-after');
 wrapper.ondrop=e=>{if(draggedSprite===null)return;e.preventDefault();const from=draggedSprite,r=wrapper.getBoundingClientRect(),slot=i+(e.clientX<r.left+r.width/2?0:1);draggedSprite=null;clearSpriteDrop();reorderSprite(from,slot>from?slot-1:slot);};
-wrapper.append(handle,b);if(mode==='animation'){const label=document.createElement('label');label.className='frame-select';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=frames().includes(i);checkbox.setAttribute('aria-label','Inclure '+s.name+' dans l’animation');checkbox.onchange=()=>toggleFrame(i);label.append(checkbox,document.createTextNode(' Animer'));wrapper.append(label);}$('sprites').append(wrapper);});}document.querySelectorAll('.sprite-card').forEach((card,i)=>{card.classList.toggle('active',i===active);card.setAttribute('aria-pressed',String(i===active));});$('layers').replaceChildren();current().layers.forEach((l,i)=>{const row=document.createElement('div');row.className='layer'+(i===selectedLayer?' active':'');const eye=document.createElement('button');eye.textContent=l.visible?'◉':'○';eye.title='Afficher / masquer';eye.onclick=e=>{e.stopPropagation();snapshot();l.visible=!l.visible;persist();lists();};const c=document.createElement('canvas');c.width=c.height=64;const name=document.createElement('span');name.textContent=l.name;row.append(eye,c,name);row.onclick=()=>{selectedLayer=i;lists();};row.ondblclick=()=>{const n=prompt('Nom du calque',l.name);if(n?.trim()){snapshot();l.name=n.trim().slice(0,60);persist();lists();}};$('layers').append(row);});$('opacity').value=current().layers[selectedLayer].opacity;$('opacityValue').textContent=$('opacity').value+' %';render();}
+wrapper.append(handle,b);if(mode==='animation'){const label=document.createElement('label');label.className='frame-select';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=frames().includes(i);checkbox.setAttribute('aria-label','Inclure '+s.name+' dans l’animation');checkbox.onchange=()=>toggleFrame(i);label.append(checkbox,document.createTextNode(' Animer'));wrapper.append(label);}$('sprites').append(wrapper);});}document.querySelectorAll('.sprite-card').forEach((card,i)=>{card.classList.toggle('active',i===active);card.setAttribute('aria-pressed',String(i===active));});$('layers').replaceChildren();current().layers.forEach((l,i)=>{const row=document.createElement('div');row.className='layer'+(i===selectedLayer?' active':'');const eye=document.createElement('button');eye.textContent=l.visible?'◉':'○';eye.title='Afficher / masquer';eye.onclick=e=>{e.stopPropagation();snapshot();l.visible=!l.visible;persist();lists();};const c=document.createElement('canvas');c.width=c.height=64;const name=document.createElement('span');name.textContent=l.name;row.append(eye,c,name);row.onclick=()=>{selectedLayer=i;lists();};row.ondblclick=()=>{const n=prompt('Nom du calque',l.name);if(n?.trim()){snapshot();l.name=n.trim().slice(0,60);persist();lists();}};$('layers').append(row);});
+  $('opacity').value = current().layers[selectedLayer].opacity;
+  $('opacityValue').textContent = $('opacity').value + ' %';
+  const panel = $('layers');
+  if (panel.scrollHeight > panel.clientHeight) {
+    const bounds = panel.getBoundingClientRect();
+    const row = panel.children[selectedLayer].getBoundingClientRect();
+    if (row.top < bounds.top) panel.scrollTop += row.top - bounds.top;
+    else if (row.bottom > bounds.bottom) panel.scrollTop += row.bottom - bounds.bottom;
+  }
+  render();
+}
 colors.forEach(c=>{const b=document.createElement('button');b.className='swatch';b.style.background=c;b.title=c;b.setAttribute('aria-label',c);b.onclick=()=>setColor(c);$('palette').append(b);});function setColor(c){color=c;$('color').value=c;$('hex').textContent=c.toUpperCase();document.querySelectorAll('.swatch').forEach((b,i)=>b.classList.toggle('active',colors[i]===c));}setColor(color);$('color').oninput=e=>setColor(e.target.value);$('brush').oninput=e=>{brush=+e.target.value;$('brushValue').textContent=brush+' px';};
 const names = {pencil:'Crayon', eraser:'Gomme', fill:'Remplissage', picker:'Pipette', line:'Ligne', rect:'Rectangle', select:'Sélection'};
 function setTool(t) {
@@ -154,7 +166,50 @@ function redo() {
   restoreHistory(future.pop());
 }
 function clamp(){stopPlayback();active=Math.min(active,state.sprites.length-1);selectedLayer=Math.min(selectedLayer,current().layers.length-1);playIndex=Math.min(playIndex,state.sprites.length-1);}$('undo').onclick=undo;$('redo').onclick=redo;
-$('addLayer').onclick=()=>{if(current().layers.length>=32)return toast('Maximum : 32 calques');snapshot();current().layers.unshift(layer('Calque '+(current().layers.length+1)));selectedLayer=0;persist();lists();};$('duplicateLayer').onclick=()=>{if(current().layers.length>=32)return;snapshot();const l=JSON.parse(JSON.stringify(current().layers[selectedLayer]));l.name+=' · copie';current().layers.splice(selectedLayer,0,l);persist();lists();};$('deleteLayer').onclick=()=>{if(current().layers.length===1)return toast('Conservez au moins un calque');snapshot();current().layers.splice(selectedLayer,1);clamp();persist();lists();};function moveLayer(d){const n=selectedLayer+d,ls=current().layers;if(n<0||n>=ls.length)return;snapshot();[ls[n],ls[selectedLayer]]=[ls[selectedLayer],ls[n]];selectedLayer=n;persist();lists();}$('layerUp').onclick=()=>moveLayer(-1);$('layerDown').onclick=()=>moveLayer(1);$('opacity').onpointerdown=snapshot;$('opacity').onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))snapshot();};$('opacity').oninput=e=>{current().layers[selectedLayer].opacity=+e.target.value;$('opacityValue').textContent=e.target.value+' %';render();persist();};
+// Layer copies and pixel selections have independent, project-local clipboards.
+let layerClipboard = null;
+function updateLayerClipboard() {
+  const full = current().layers.length >= 32;
+  $('pasteLayer').disabled = !layerClipboard || full;
+  const info = $('layerClipboardInfo');
+  info.textContent = layerClipboard ? 'Copié : ' + layerClipboard.name : '';
+  $('pasteLayer').title = layerClipboard ? 'Coller « ' + layerClipboard.name + ' » au-dessus du calque actif' : 'Copiez d’abord un calque';
+  if (full) info.textContent = $('pasteLayer').title = 'Maximum : 32 calques';
+}
+
+function insertLayer(next, index) {
+  if (current().layers.length >= 32) return toast('Maximum : 32 calques');
+  if (selection.preview()) return toast('Validez ou annulez le collage en cours');
+  finish();
+  stopPlayback();
+  snapshot();
+  current().layers.splice(index, 0, next);
+  selectedLayer = index;
+  persist();
+  lists(true);
+  return true;
+}
+
+$('addLayer').onclick = () => insertLayer(layer('Calque ' + (current().layers.length + 1)), 0);
+$('duplicateLayer').onclick = () => {
+  const next = cloneLayer(current().layers[selectedLayer]);
+  next.name = copyName(next.name, current().layers);
+  insertLayer(next, selectedLayer);
+};
+$('copyLayer').onclick = () => {
+  if (selection.preview()) return toast('Validez ou annulez le collage en cours');
+  finish();
+  layerClipboard = cloneLayer(current().layers[selectedLayer]);
+  updateLayerClipboard();
+  toast('Calque copié · Choisissez un sprite puis « Coller »');
+};
+$('pasteLayer').onclick = () => {
+  if (!layerClipboard) return;
+  if (insertLayer(cloneLayer(layerClipboard), selectedLayer)) {
+    toast(layerClipboard.visible ? 'Calque collé' : 'Calque collé · masqué');
+  }
+};
+$('deleteLayer').onclick=()=>{if(current().layers.length===1)return toast('Conservez au moins un calque');snapshot();current().layers.splice(selectedLayer,1);clamp();persist();lists();};function moveLayer(d){const n=selectedLayer+d,ls=current().layers;if(n<0||n>=ls.length)return;snapshot();[ls[n],ls[selectedLayer]]=[ls[selectedLayer],ls[n]];selectedLayer=n;persist();lists();}$('layerUp').onclick=()=>moveLayer(-1);$('layerDown').onclick=()=>moveLayer(1);$('opacity').onpointerdown=snapshot;$('opacity').onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))snapshot();};$('opacity').oninput=e=>{current().layers[selectedLayer].opacity=+e.target.value;$('opacityValue').textContent=e.target.value+' %';render();persist();};
 function cloneLayer(source) {
   return {...source, pixels: source.pixels.slice()};
 }
@@ -176,7 +231,9 @@ function addSprite(duplicate) {
   snapshot();
   const animation = mode === 'animation';
   const number = state.sprites.length + 1;
-  const name = animation ? `Image ${number}` : duplicate ? copyName(current().name, state.sprites) : `Sprite ${number}`;
+  let name = `Sprite ${number}`;
+  if (animation) name = `Image ${number}`;
+  else if (duplicate) name = copyName(current().name, state.sprites);
   const layers = duplicate ? current().layers.map(cloneLayer) : [layer('Calque 1')];
   // In older projects all sprites implicitly play. Keep the original sequence
   // when making a standalone copy, and append so map indices stay unchanged.

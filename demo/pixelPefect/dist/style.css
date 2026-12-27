@@ -55,6 +55,21 @@ button {touch-action:manipulation}
   .timeline, .timeline:has(#animationHelp:not([hidden])) {height:auto}
 }
 
+#layers {max-height:265px;overflow-y:auto}
+.layer>span, #layerClipboardInfo {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.layer-actions {display:grid;grid-template-columns:repeat(4,1fr);padding:5px 0;border:0}
+.layer-transfer {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+  border-bottom:1px solid var(--border);padding-bottom:6px;
+}
+.layer-transfer button {
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  min-height:34px;padding:4px;font-size:12px;background:#272b28;
+}
+.layer-transfer .icon {width:16px;height:16px}
+#pasteLayer:enabled {color:var(--lime);background:#333d2c;border-color:#718d43}
+#layerClipboardInfo {grid-column:1/-1;min-height:14px;font-size:10px;color:#abb7a4}
+
 /* Include hybrid laptops, even when a mouse is the primary pointer. */
 @media (any-pointer:coarse), (max-width:760px) {
   header button, .tab, .tool, .actions button, .workspace-bottom button,
@@ -79,7 +94,6 @@ button {touch-action:manipulation}
   .sprite-actions button {font-size:11px}
   .frame-select {min-height:40px;font-size:12px}
   .frame-select input {width:20px;height:20px}
-  .layer>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .layer-actions button {font-size:20px}
 }
 
@@ -137,13 +151,14 @@ button {touch-action:manipulation}
   .right #layers {grid-row:2}
   .preview-bg {grid-row:1/3}
   .layer {padding:2px;gap:4px}
-  .layer-actions {flex-wrap:wrap}
+  .layer-actions {grid-row:3;padding:0}
+  .layer-transfer {grid-column:2;grid-row:4}
 }
 
 @media (max-width:440px) {
   .badge {display:none}
   .right {grid-template-columns:1fr}
-  .right .layers-title, .right #layers, .preview-bg, .layer-actions, .opacity {grid-column:1;grid-row:auto}
+  .right .layers-title, .right #layers, .preview-bg, .layer-actions, .layer-transfer, .opacity {grid-column:1;grid-row:auto}
   .tools {gap:3px;padding-inline:6px 4px}
 }
 

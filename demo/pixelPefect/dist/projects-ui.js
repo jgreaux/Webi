@@ -21,7 +21,7 @@ projectPersistence=()=>{
   },700);
 };
 function activateProject(id,project){
-  input.finish(false);selection.reset();
+  input.finish(false);selection.reset();layerClipboard=null;
   clearTimeout(projectSaveTimer);stopPlayback();projectId=id;state=project;active=selectedLayer=playIndex=0;history=[];future=[];onion=false;$('onion').classList.toggle('selected',false);rememberProject();
   // Cache the selected document for recovery without scheduling another file write.
   try{localStorage.setItem('pixelatelier-recovery',JSON.stringify({id:projectId,project:state}));localStorage.setItem('pixelatelier-v1',JSON.stringify(state));}catch{}

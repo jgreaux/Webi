@@ -4,6 +4,6 @@
   "scripts": {
     "dev": "python3 -m http.server 5173 --directory dist",
     "check": "node --check dist/app.js && node --check dist/canvas-view.js && node --check dist/canvas-input.js && node --check dist/paint.js && node --check dist/pixel-selection.js && node --check dist/selection-ui.js && node --check dist/pixel-import.js && node --check dist/project-store.js && node --check dist/projects-ui.js",
-    "test": "node tests/paint.cjs && node tests/pixel-selection.cjs && node tests/canvas-input.cjs && node tests/selection-ui.cjs && node tests/pixel-import.cjs && node tests/map-stacks.cjs && node tests/project-store.cjs && node tests/projects-ui.cjs && node tests/sprite-order.cjs && node tests/sprite-copy.cjs && node tests/sprite-rename.cjs && node tests/sprite-delete-undo.cjs"
+    "test": "node tests/paint.cjs && node tests/pixel-selection.cjs && node tests/canvas-input.cjs && node tests/selection-ui.cjs && node tests/pixel-import.cjs && node tests/map-stacks.cjs && node tests/project-store.cjs && node tests/projects-ui.cjs && node tests/sprite-order.cjs && node tests/sprite-copy.cjs && node tests/layer-copy.cjs && node tests/sprite-rename.cjs && node tests/sprite-delete-undo.cjs"
   }
 }

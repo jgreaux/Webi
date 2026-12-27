@@ -56,6 +56,12 @@ Validation : `npm test` et `npm run check`.
 
 Les tests Webdesk utilisent une simulation de l’API fournie ; une vérification dans l’environnement Webdesk réel reste nécessaire.
 
+## Dupliquer un sprite et copier un calque
+
+- **Sprite entier** : sélectionnez sa carte dans **Sprites**, puis touchez **Dupliquer**. La copie est sélectionnée en fin de liste. Elle conserve tous les calques dans l’ordre, même ceux qui sont masqués. Les maps et l’animation restent inchangées. Pour créer une nouvelle image animée, utilisez **Dupliquer l’image** dans l’onglet **Animation**.
+- **Un seul calque** : dans **Calques**, sélectionnez le calque source et touchez **Copier**. Choisissez le sprite de destination, sélectionnez le calque au-dessus duquel insérer la copie, puis touchez **Coller**. Le nouveau calque conserve le nom, les pixels, l’opacité et la visibilité de l’original. Aucun calque existant n’est remplacé.
+- Les copies sont indépendantes. Vous pouvez coller plusieurs fois, y compris dans d’autres sprites du même projet. Le presse-papiers des calques est distinct de celui de la sélection de pixels et se vide au changement de projet ou au rechargement. **↶** et **↷** annulent et rétablissent chaque duplication ou collage.
+
 ## Réorganiser les sprites
 
 Glisser la poignée ⠿ d’un sprite avant ou après une autre carte. Les boutons ← et → déplacent le sprite actif d’une position et sont utilisables au clavier et sur écran tactile. L’ordre obtenu est enregistré dans le projet et utilisé pour la lecture des animations et l’export des sprite sheets. Les sélections d’animation et les références des maps sont mises à jour, sans changer l’ordre des sprites empilés dans les cases. Ctrl Z annule le déplacement.
