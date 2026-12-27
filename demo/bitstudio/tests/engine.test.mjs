@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SAMPLE_RATE, MAX_SECONDS, PITCHES, WAVES, maxMeasures, createProject, validateProject, hasSound, duration, render, importWav, exportWav, encodeSample, decodeSample } from '../engine.js';
+import { SAMPLE_RATE, MAX_SECONDS, PITCHES, WAVES, maxSteps, createProject, validateProject, hasSound, duration, render, importWav, exportWav, encodeSample, decodeSample } from '../engine.js';
 
 const sample = (values) => ({ name: 'Exercice', rate: SAMPLE_RATE, pcm: encodeSample(Float32Array.from(values)) });
 function grid(steps, bpm = 120) {
@@ -64,7 +64,7 @@ test('bornes strictes du modèle et valeurs non finies', () => {
   const changes = [
     (p) => { p.name = 'a'.repeat(81); }, (p) => { p.name = 7; },
     (p) => { p.bpm = 39; }, (p) => { p.bpm = 241; }, (p) => { p.bpm = NaN; }, (p) => { p.bpm = '120'; },
-    (p) => { p.steps = 24; }, (p) => { p.version = 3; }, (p) => { p.format = 'other'; },
+    (p) => { p.steps = -1; }, (p) => { p.version = 3; }, (p) => { p.format = 'other'; },
     (p) => { p.extra = true; }, (p) => { delete p.sample; }, (p) => { p.tracks.pop(); },
     (p) => { delete p.tracks[0]; }, (p) => { p.tracks = Array(2); },
     (p) => { p.tracks[0].wave = 'triangle'; }, (p) => { p.tracks[0].gain = -0.1; },
@@ -132,15 +132,23 @@ test('notes isolées déterministes, enveloppes douces et absence de mutation', 
   }
 });
 
-test('mesures manuelles entières et limite de durée sans troncature', () => {
-  for (const bpm of [40, 120, 240]) {
-    const bars = maxMeasures(bpm);
-    assert.equal(duration(grid(bars * 16, bpm)), 60);
-    assert.throws(() => validateProject(grid((bars + 1) * 16, bpm)), /60 secondes/);
+test('pas manuels entiers et limite de durée sans troncature', () => {
+  for (const bpm of [40, 121, 240]) {
+    const steps = maxSteps(bpm);
+    assert.equal(duration(grid(steps, bpm)), 60);
+    assert.throws(() => validateProject(grid(steps + 1, bpm)), /60 secondes/);
   }
-  assert.equal(validateProject(grid(48)).steps, 48);
-  assert.equal(validateProject(grid(80)).steps, 80);
-  assert.throws(() => validateProject(grid(0)), /mesures/);
+  for (const steps of [1, 7, 17, 24, 33, 65]) {
+    const p = grid(steps);
+    p.tracks[0].notes[steps - 1] = 60;
+    assert.equal(validateProject(p).steps, steps);
+    assert.equal(render(p).length, Math.round(steps * SAMPLE_RATE / 8));
+    const wav = exportWav(p);
+    assert.equal(decodeSample(importWav(wav.buffer)).length, render(p).length);
+  }
+  assert.throws(() => validateProject(grid(0)), /pas/);
+  const fractional = grid(1); fractional.steps = 1.5;
+  assert.throws(() => validateProject(fractional), /pas/);
   const p = createProject(); p.tracks[0].notes[0] = 84;
   assert.equal(validateProject(p).tracks[0].notes[0], 84);
 });
@@ -182,6 +190,53 @@ test('notes identiques liées : phase et enveloppe continues pour les six instru
     assert(render(tied).subarray(boundary, count).every(v => v === 0));
   }
   assert.equal(signatures.size, 6);
+});
+
+test('sélection des pistes filtre rendu et export sans modifier notes ni volumes', () => {
+  const p = grid(17);
+  for (let i = 0; i < WAVES.length; i++) {
+    p.tracks[i].notes[i] = 60 + i;
+    p.tracks[i].enabled = false;
+  }
+  const original = JSON.stringify(p);
+  assert.equal(hasSound(p), false);
+  assert(render(p).every(v => v === 0));
+  assert.throws(() => exportWav(p), /vide/);
+  assert.equal(JSON.stringify(p), original);
+  for (let i = 0; i < WAVES.length; i++) {
+    p.tracks[i].enabled = true;
+    const solo = grid(17);
+    solo.tracks[i].notes[i] = 60 + i;
+    assert.equal(hasSound(p), true);
+    assert.deepEqual(render(p), render(solo));
+    assert.deepEqual(exportWav(p), exportWav(solo));
+    assert.equal(validateProject(p).tracks[i].enabled, true);
+    p.tracks[i].enabled = false;
+    assert.equal(validateProject(p).tracks[i].enabled, false);
+  }
+  p.sample = sample([0, 0.5, -0.5]);
+  assert.equal(hasSound(p), true);
+  assert.equal(render(p)[1], 0.5);
+  const silentGain = grid(1); silentGain.tracks[0].notes[0] = 60; silentGain.tracks[0].gain = 0;
+  assert.equal(hasSound(silentGain), false);
+});
+
+test('anciens projets v1 et v2 sans activation sont tous audibles par défaut', () => {
+  for (const version of [1, 2]) {
+    const p = createProject(); p.version = version;
+    if (version === 1) p.tracks = [p.tracks[0], p.tracks[2]];
+    for (const t of p.tracks) delete t.enabled;
+    p.tracks[0].notes[0] = 60;
+    const before = JSON.stringify(p);
+    const migrated = validateProject(p);
+    assert(migrated.tracks.every(t => t.enabled));
+    assert.equal(hasSound(migrated), true);
+    assert.equal(JSON.stringify(p), before);
+  }
+  for (const enabled of [null, undefined, 0, 1, 'true']) {
+    const p = createProject(); p.tracks[0].enabled = enabled;
+    assert.throws(() => validateProject(p), /booléen/);
+  }
 });
 
 test('mélange saturé borné, fini et déterministe', () => {

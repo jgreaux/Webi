@@ -5,7 +5,7 @@ export const PITCHES = Object.freeze(Array.from({ length: 25 }, (_, i) => 60 + i
 const MAX_SAMPLES = SAMPLE_RATE * MAX_SECONDS;
 export const WAVES = Object.freeze(['square', 'pulse', 'triangle', 'saw', 'sine', 'noise']);
 export const STEPS_PER_BAR = 16;
-export const maxMeasures = bpm => Math.floor(MAX_SECONDS * bpm / 240);
+export const maxSteps = bpm => Math.floor(MAX_SECONDS * bpm / 15);
 const fail = (message) => { throw new Error(message); };
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -35,7 +35,7 @@ function sampleBytes(sample) {
 export function createProject() {
   return {
     format: 'webdesk-bitstudio', version: 2, name: 'Sans titre', bpm: 120, steps: 32,
-    tracks: WAVES.map((wave) => ({ wave, gain: 0.4, notes: Array(32).fill(null) })), sample: null,
+    tracks: WAVES.map((wave) => ({ wave, gain: 0.4, enabled: true, notes: Array(32).fill(null) })), sample: null,
   };
 }
 export function validateProject(value) {
@@ -43,11 +43,12 @@ export function validateProject(value) {
   if (value.format !== 'webdesk-bitstudio' || ![1, 2].includes(value.version)) fail('Format ou version du projet non pris en charge.');
   validName(value.name, 'Projet');
   if (!finite(value.bpm) || value.bpm < 40 || value.bpm > 240) fail('Le tempo doit être compris entre 40 et 240 BPM.');
-  if (!Number.isInteger(value.steps) || value.steps < 16 || value.steps % 16 !== 0 || value.steps > maxMeasures(value.bpm) * 16) fail('La grille doit contenir des mesures entières, limitées à 60 secondes.');
+  if (!Number.isInteger(value.steps) || value.steps < 1 || value.steps > maxSteps(value.bpm)) fail('La grille doit contenir un nombre entier de pas positif, limité à 60 secondes.');
   const waves = value.version === 1 ? ['square', 'triangle'] : WAVES;
   if (!Array.isArray(value.tracks) || value.tracks.length !== waves.length) fail('Nombre de pistes incorrect.');
   const tracks = Array.from(value.tracks, (track, index) => {
-    keys(track, ['wave', 'gain', 'notes'], 'Piste');
+    keys(track, Object.hasOwn(track ?? {}, 'enabled') ? ['wave', 'gain', 'notes', 'enabled'] : ['wave', 'gain', 'notes'], 'Piste');
+    if (Object.hasOwn(track, 'enabled') && typeof track.enabled !== 'boolean') fail('L’activation d’une piste doit être un booléen.');
     if (track.wave !== waves[index]) fail('Ordre des instruments incorrect.');
     if (!finite(track.gain) || track.gain < 0 || track.gain > 1) fail('Le gain doit être compris entre 0 et 1.');
     if (!Array.isArray(track.notes) || track.notes.length !== value.steps) fail('La longueur des notes doit correspondre à la grille.');
@@ -55,19 +56,19 @@ export function validateProject(value) {
       if (note !== null && (!Number.isInteger(note) || note < 60 || note > 84)) fail('Chaque note doit être vide ou un entier MIDI de 60 à 84.');
       return note;
     });
-    return { wave: track.wave, gain: track.gain, notes };
+    return { wave: track.wave, gain: track.gain, enabled: track.enabled ?? true, notes };
   });
   let sample = null;
   if (value.sample !== null) {
     sampleBytes(value.sample);
     sample = { name: value.sample.name, rate: SAMPLE_RATE, pcm: value.sample.pcm };
   }
-  const migrated = WAVES.map(wave => tracks.find(track => track.wave === wave) ?? { wave, gain: 0.4, notes: Array(value.steps).fill(null) });
+  const migrated = WAVES.map(wave => tracks.find(track => track.wave === wave) ?? { wave, gain: 0.4, enabled: true, notes: Array(value.steps).fill(null) });
   return { format: value.format, version: 2, name: value.name, bpm: value.bpm, steps: value.steps, tracks: migrated, sample };
 }
 export function hasSound(project) {
   const p = validateProject(project);
-  return p.tracks.some((track) => track.notes.some((note) => note !== null)) || Boolean(p.sample?.pcm.length);
+  return p.tracks.some((track) => track.enabled && track.gain > 0 && track.notes.some((note) => note !== null)) || Boolean(p.sample?.pcm.length);
 }
 function projectDuration(p) {
   const samples = p.sample ? sampleBytes(p.sample).length : 0;
@@ -97,6 +98,7 @@ export function render(project) {
   if (p.sample) output.set(decodeSample(p.sample).subarray(0, output.length));
   const stepSamples = SAMPLE_RATE * 60 / p.bpm / 4;
   for (const track of p.tracks) {
+    if (!track.enabled) continue;
     // Merge adjacent identical pitches before applying phase and envelope.
     for (let step = 0; step < p.steps;) {
       const pitch = track.notes[step];

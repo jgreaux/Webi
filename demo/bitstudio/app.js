@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, PITCHES, WAVES, STEPS_PER_BAR, maxMeasures, createProject, validateProject, hasSound, duration, render, importWav, exportWav, decodeSample } from './engine.js';
+import { SAMPLE_RATE, PITCHES, WAVES, maxSteps, createProject, validateProject, hasSound, duration, render, importWav, exportWav, decodeSample } from './engine.js';
 import { ProjectStore, projectFilename, utf8Bytes } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -17,11 +17,13 @@ let source;
 let animation;
 let playStarted = 0;
 let playLength = 0;
+let playbackOffset = 0;
+let requestedStep = 0;
 let playingStep = -1;
 let audioGeneration = 0;
 let pendingPlay = null;
 let cursorStep = 0;
-const controls = ['name', 'bpm', 'measures', 'gain', ...WAVES.map((_, i) => `track-${i}`), 'rewind', 'new', 'import', 'save', 'export-project', 'clear', 'remove-sample'];
+const controls = ['name', 'bpm', 'steps', 'gain', ...WAVES.flatMap((_, i) => [`track-${i}`, `enabled-${i}`]), 'rewind', 'new', 'import', 'save', 'export-project', 'clear', 'remove-sample'];
 
 function status(message = '', error = false) {
   $('status').textContent = message;
@@ -56,8 +58,8 @@ function drawGrid() {
     label.type = 'button';
     label.className = `step-label${step % 4 === 0 ? ' beat' : ''}`;
     label.dataset.step = step;
-    label.textContent = step % 16 === 0 ? `${step / 16 + 1}.1` : String(step % 16 + 1);
-    label.setAttribute('aria-label', `Départ mesure ${Math.floor(step / 16) + 1}, pas ${step % 16 + 1}`);
+    label.textContent = String(step + 1);
+    label.setAttribute('aria-label', `Départ pas ${step + 1}`);
     grid.append(label);
   }
   const pitches = [...PITCHES].reverse();
@@ -108,10 +110,11 @@ function drawSample() {
 function refresh() {
   $('name').value = project.name;
   $('bpm').value = project.bpm;
-  $('measures').value = project.steps / STEPS_PER_BAR;
-  $('measures').max = maxMeasures(project.bpm);
+  $('steps').value = project.steps;
+  $('steps').max = maxSteps(project.bpm);
   $('gain').value = Math.round(project.tracks[selectedTrack].gain * 100);
   for (let i = 0; i < WAVES.length; i++) {
+    $(`enabled-${i}`).checked = project.tracks[i].enabled;
     $(`track-${i}`).classList.toggle('active', selectedTrack === i);
     $(`track-${i}`).setAttribute('aria-selected', String(selectedTrack === i));
     $(`track-${i}`).tabIndex = selectedTrack === i ? 0 : -1;
@@ -120,8 +123,8 @@ function refresh() {
   drawGrid();
   drawSample();
 }
-function changed() {
-  stop();
+function changed(preservePlayback = false) {
+  if (!preservePlayback) stop();
   revision++;
   $('save-state').textContent = 'Modifications à enregistrer';
   clearTimeout(saveTimer);
@@ -152,7 +155,7 @@ function setPlayhead(step) {
 function drawCursor() {
   for (const cell of $('grid').querySelectorAll('.is-cursor')) cell.classList.remove('is-cursor');
   for (const cell of $('grid').querySelectorAll(`[data-step="${cursorStep}"]`)) cell.classList.add('is-cursor');
-  $('cursor-position').textContent = `Départ : mesure ${Math.floor(cursorStep / 16) + 1}, pas ${cursorStep % 16 + 1}`;
+  $('cursor-position').textContent = `Départ : pas ${cursorStep + 1}`;
 }
 function seek(step) {
   const wasPlaying = Boolean(source) || pendingPlay !== null;
@@ -175,10 +178,12 @@ function stop() {
   updateControls();
 }
 async function previewNote(pitch, trackIndex) {
+  if (!project.tracks[trackIndex].enabled) return;
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) return;
   if (!context || context.state === 'closed') context = new Audio();
   await context.resume();
+  if (!project.tracks[trackIndex].enabled) return;
   const preview = createProject();
   preview.bpm = project.bpm;
   preview.tracks[trackIndex].gain = project.tracks[trackIndex].gain;
@@ -194,9 +199,10 @@ async function previewNote(pitch, trackIndex) {
   node.onended = () => node.disconnect();
   node.start();
 }
-async function play() {
+async function play(startStep = cursorStep) {
   stop();
   if (!hasSound(project)) return;
+  requestedStep = startStep;
   const generation = audioGeneration;
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw Error('L’audio n’est pas disponible dans ce navigateur.');
@@ -217,8 +223,10 @@ async function play() {
   const node = context.createBufferSource();
   node.buffer = buffer;
   node.loop = $('loop').checked;
-  const offset = cursorStep * 60 / project.bpm / 4;
-  node.loopStart = offset;
+  const offset = startStep * 60 / project.bpm / 4;
+  playbackOffset = offset;
+  const loopOffset = cursorStep * 60 / project.bpm / 4;
+  node.loopStart = loopOffset;
   node.loopEnd = pcm.length / SAMPLE_RATE;
   node.connect(context.destination);
   source = node;
@@ -229,12 +237,20 @@ async function play() {
   updateControls();
   function tick() {
     if (source !== node) return;
-    const elapsed = offset + (context.currentTime - playStarted) % (playLength - offset);
+    const elapsed = playbackPosition();
     const step = Math.floor(elapsed / (60 / project.bpm / 4));
     setPlayhead(step < project.steps ? step : -1);
     animation = requestAnimationFrame(tick);
   }
   tick();
+}
+function playbackPosition() {
+  let elapsed = playbackOffset + context.currentTime - playStarted;
+  if (source?.loop && elapsed >= playLength) {
+    const loopOffset = source.loopStart;
+    elapsed = loopOffset + (elapsed - playLength) % (playLength - loopOffset);
+  }
+  return Math.min(elapsed, playLength - 1 / SAMPLE_RATE);
 }
 async function replaceProject(next) {
   stop();
@@ -246,7 +262,7 @@ async function replaceProject(next) {
   await save();
 }
 function confirmReplacement() {
-  return !hasSound(project) || window.confirm('Remplacer la composition actuelle ? Exportez le projet pour en conserver une copie.');
+  return !(project.sample?.pcm.length || project.tracks.some(track => track.notes.some(note => note !== null))) || window.confirm('Remplacer la composition actuelle ? Exportez le projet pour en conserver une copie.');
 }
 async function importFile(file) {
   if (!file) return;
@@ -331,6 +347,21 @@ $('grid').addEventListener('keydown', event => {
   if (next) { cell.tabIndex = -1; next.tabIndex = 0; next.focus(); }
 });
 for (let i = 0; i < WAVES.length; i++) {
+  const label = document.createElement('label');
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.id = `enabled-${i}`;
+  checkbox.checked = project.tracks[i].enabled;
+  checkbox.disabled = true;
+  label.append(checkbox, WAVES[i]);
+  $('playback-tracks').append(label);
+  checkbox.addEventListener('change', () => {
+    const wasPlaying = Boolean(source) || pendingPlay !== null;
+    const resumeStep = source ? playbackPosition() / (60 / project.bpm / 4) : pendingPlay !== null ? requestedStep : cursorStep;
+    project.tracks[i].enabled = checkbox.checked;
+    changed(true);
+    if (wasPlaying) play(resumeStep).catch(report);
+  });
   $(`track-${i}`).addEventListener('click', () => { selectedTrack = i; refresh(); });
   $(`track-${i}`).addEventListener('keydown', event => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -345,16 +376,15 @@ $('name').addEventListener('change', () => { project.name = $('name').value.trim
 $('bpm').addEventListener('change', () => {
   const bpm = Number($('bpm').value);
   if (!Number.isInteger(bpm) || bpm < 40 || bpm > 240) { $('bpm').value = project.bpm; status('Le tempo doit être compris entre 40 et 240 BPM.', true); return; }
-  if (project.steps / 16 > maxMeasures(bpm)) { $('bpm').value = project.bpm; status('Réduisez le nombre de mesures avant de ralentir : durée maximale de 60 secondes.', true); return; }
+  if (project.steps > maxSteps(bpm)) { $('bpm').value = project.bpm; status('Réduisez le nombre de pas avant de ralentir : durée maximale de 60 secondes.', true); return; }
   project.bpm = bpm;
-  $('measures').max = maxMeasures(bpm);
+  $('steps').max = maxSteps(bpm);
   changed();
 });
-$('measures').addEventListener('change', () => {
-  const measures = Number($('measures').value);
-  if (!Number.isInteger(measures) || measures < 1 || measures > maxMeasures(project.bpm)) { $('measures').value = project.steps / 16; status(`Choisissez de 1 à ${maxMeasures(project.bpm)} mesures à ce tempo (60 s maximum).`, true); return; }
-  const steps = measures * STEPS_PER_BAR;
-  if (steps < project.steps && project.tracks.some(track => track.notes.slice(steps).some(note => note !== null)) && !window.confirm('Supprimer les notes au-delà de cette longueur ?')) { $('measures').value = project.steps / 16; return; }
+$('steps').addEventListener('change', () => {
+  const steps = Number($('steps').value);
+  if (!Number.isInteger(steps) || steps < 1 || steps > maxSteps(project.bpm)) { $('steps').value = project.steps; status(`Choisissez de 1 à ${maxSteps(project.bpm)} pas à ce tempo (60 s maximum).`, true); return; }
+  if (steps < project.steps && project.tracks.some(track => track.notes.slice(steps).some(note => note !== null)) && !window.confirm('Supprimer les notes au-delà de cette longueur ?')) { $('steps').value = project.steps; return; }
   for (const track of project.tracks) track.notes = Array.from({ length: steps }, (_, i) => track.notes[i] ?? null);
   project.steps = steps;
   cursorStep = Math.min(cursorStep, steps - 1);
