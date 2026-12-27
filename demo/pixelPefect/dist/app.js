@@ -155,7 +155,43 @@ function redo() {
 }
 function clamp(){stopPlayback();active=Math.min(active,state.sprites.length-1);selectedLayer=Math.min(selectedLayer,current().layers.length-1);playIndex=Math.min(playIndex,state.sprites.length-1);}$('undo').onclick=undo;$('redo').onclick=redo;
 $('addLayer').onclick=()=>{if(current().layers.length>=32)return toast('Maximum : 32 calques');snapshot();current().layers.unshift(layer('Calque '+(current().layers.length+1)));selectedLayer=0;persist();lists();};$('duplicateLayer').onclick=()=>{if(current().layers.length>=32)return;snapshot();const l=JSON.parse(JSON.stringify(current().layers[selectedLayer]));l.name+=' · copie';current().layers.splice(selectedLayer,0,l);persist();lists();};$('deleteLayer').onclick=()=>{if(current().layers.length===1)return toast('Conservez au moins un calque');snapshot();current().layers.splice(selectedLayer,1);clamp();persist();lists();};function moveLayer(d){const n=selectedLayer+d,ls=current().layers;if(n<0||n>=ls.length)return;snapshot();[ls[n],ls[selectedLayer]]=[ls[selectedLayer],ls[n]];selectedLayer=n;persist();lists();}$('layerUp').onclick=()=>moveLayer(-1);$('layerDown').onclick=()=>moveLayer(1);$('opacity').onpointerdown=snapshot;$('opacity').onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))snapshot();};$('opacity').oninput=e=>{current().layers[selectedLayer].opacity=+e.target.value;$('opacityValue').textContent=e.target.value+' %';render();persist();};
-$('addSprite').onclick=()=>{if(state.sprites.length>=128)return toast('Maximum : 128 sprites');snapshot();const duplicate=mode==='animation';state.sprites.push(duplicate?JSON.parse(JSON.stringify(current())):{name:'Sprite '+(state.sprites.length+1),layers:[layer('Calque 1')]});active=state.sprites.length-1;if(duplicate&&state.animation)state.animation.push(active);if(duplicate)current().name='Image '+(active+1);selectedLayer=0;persist();lists();};
+function cloneLayer(source) {
+  return {...source, pixels: source.pixels.slice()};
+}
+
+function copyName(name, items) {
+  const base = name.replace(/ · copie(?: \d+)?$/, '');
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? ' · copie' : ` · copie ${n}`;
+    const candidate = base.slice(0, 60 - suffix.length).trimEnd() + suffix;
+    if (!items.some(item => item.name === candidate)) return candidate;
+  }
+}
+
+function addSprite(duplicate) {
+  if (state.sprites.length >= 128) return toast('Maximum : 128 sprites');
+  if (selection.preview()) return toast('Validez ou annulez le collage en cours');
+  finish();
+  stopPlayback();
+  snapshot();
+  const animation = mode === 'animation';
+  const number = state.sprites.length + 1;
+  const name = animation ? `Image ${number}` : duplicate ? copyName(current().name, state.sprites) : `Sprite ${number}`;
+  const layers = duplicate ? current().layers.map(cloneLayer) : [layer('Calque 1')];
+  // In older projects all sprites implicitly play. Keep the original sequence
+  // when making a standalone copy, and append so map indices stay unchanged.
+  if (duplicate && !animation && !state.animation) state.animation = frames();
+  state.sprites.push({name, layers});
+  active = playIndex = state.sprites.length - 1;
+  if (animation && state.animation) state.animation.push(active);
+  if (!duplicate || animation) selectedLayer = 0;
+  persist();
+  lists();
+  revealActiveSprite();
+  if (duplicate) toast(animation ? 'Image dupliquée' : 'Sprite dupliqué avec ses calques');
+}
+$('addSprite').onclick = () => addSprite(mode === 'animation');
+$('duplicateSprite').onclick = () => addSprite(true);
 $('deleteSprite').onclick=()=>{if(state.sprites.length===1)return toast('Conservez au moins un sprite');finish();snapshot();const removed=active;state.sprites.splice(removed,1);state.map=state.map.map(cell=>mapStack(cell).filter(n=>n!==removed).map(n=>n>removed?n-1:n));if(state.animation)state.animation=state.animation.filter(n=>n!==removed).map(n=>n>removed?n-1:n);selectedLayer=0;clamp();persist();lists();toast('Sprite supprimé · Ctrl Z pour annuler');};
 function setMode(m) {
   finish();
@@ -170,6 +206,7 @@ function setMode(m) {
   canvas.height = map ? 384 : 64;
   $('dimensions').textContent = map ? '8 × 6 tuiles' : '64 × 64 px';
   $('timelineTitle').firstChild.textContent = animation ? 'IMAGES DE L’ANIMATION ' : 'SPRITES ';
+  $('duplicateSprite').hidden = animation;
   $('addSprite').textContent = animation ? '+ Dupliquer l’image' : '+ Nouveau sprite';
   $('bottomHint').textContent = map ? 'Ajout par-dessus · Gomme : vider toute la case' : 'Alt + glisser pour déplacer la vue';
   lists();

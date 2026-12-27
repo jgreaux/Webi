@@ -39,6 +39,21 @@ footer .shortcuts{display:flex;align-items:center;font-size:9px;color:var(--mute
 #editor {touch-action:none;cursor:crosshair}
 button {touch-action:manipulation}
 #sprites {overscroll-behavior-x:contain}
+.timeline {container-type:inline-size}
+.sprite-actions {flex-wrap:wrap}
+.sprite-actions button {white-space:nowrap}
+.sprite-card strong {max-width:155px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#duplicateSprite {color:var(--lime)}
+@container (max-width:460px) {
+  .timeline-heading {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+  .sprite-actions {display:contents}
+  #timelineTitle, #renameSprite, #duplicateSprite, #deleteSprite {grid-column:span 2}
+  #addSprite {grid-area:1/5/2/-1;padding-inline:2px;white-space:normal}
+  #animationHelp:not([hidden]) {margin-top:4px}
+}
+@media (max-width:960px) {
+  .timeline, .timeline:has(#animationHelp:not([hidden])) {height:auto}
+}
 
 /* Include hybrid laptops, even when a mouse is the primary pointer. */
 @media (any-pointer:coarse), (max-width:760px) {
