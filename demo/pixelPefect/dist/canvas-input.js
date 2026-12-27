@@ -6,7 +6,9 @@ function createCanvasInput(canvas, viewport, view) {
   const fingers = new Map();
   const lens = $('loupePreview'), lensContext = $('loupeView').getContext('2d');
   const tapTime = 320, holdTime = 480, jitter = 8;
-  let single = null, gesture = null, mousePan = null, loupe = true;
+  let single = null, gesture = null, mousePan = null;
+  let loupe = window.matchMedia?.('(any-pointer: coarse)').matches ?? true;
+  $('loupe').setAttribute('aria-pressed', String(loupe));
 
   function point(e) {
     const r = canvas.getBoundingClientRect();
@@ -17,7 +19,7 @@ function createCanvasInput(canvas, viewport, view) {
 
   function aim(e, [x, y]) {
     $('coords').textContent = `X : ${x}   Y : ${y}`;
-    if (!single || !loupe || mode === 'map' || single.type === 'mouse') return;
+    if (!single || !loupe || mode === 'map') return;
     // Nine source pixels per side. CSS magnifies the result without smoothing.
     lensContext.clearRect(0, 0, 9, 9);
     lensContext.drawImage($('checkerboard'), 4 - x, 4 - y);
@@ -110,7 +112,9 @@ function createCanvasInput(canvas, viewport, view) {
     f.x = e.clientX;
     f.y = e.clientY;
     if (Math.hypot(f.x - f.x0, f.y - f.y0) > jitter) f.moved = true;
-    if (!gesture || !f.moved) return;
+    if (!gesture) return;
+    const pinch = gesture.count === 2 && fingers.size === 2 && Math.abs(pair().distance - gesture.distance) > jitter;
+    if (!f.moved && !pinch) return;
     gesture.tap = false;
     gesture.moving = true;
   }

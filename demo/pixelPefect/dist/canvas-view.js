@@ -50,7 +50,7 @@ function createCanvasView(canvas, viewport, wrap) {
     wrap.style.height = h + 'px';
     // Leave a small margin for reaching the edge pixels, never lose the board.
     function bound(offset, size, space) {
-      const limit = Math.max(0, (size - space) / 2) + Math.min(36, space / 6);
+      const limit = Math.abs(size - space) / 2 + Math.min(36, space / 6);
       return Math.max(-limit, Math.min(limit, offset));
     }
     panX = bound(panX, w, viewport.clientWidth);

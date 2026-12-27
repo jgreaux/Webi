@@ -66,7 +66,8 @@ vm.runInContext(`
   assert.ok(key('v', {ctrlKey: true}));
   assert.equal(tool, 'select');
   down(6, 5); up(6, 5);
-  assert.ok(key('Enter'));
+  assert.equal(key('Enter', {target: $('cancelPaste')}), false, 'keep native cancel activation');
+  assert.ok(key('Enter', {target: $('export')}), 'confirm paste after closing the export dialog');
   assert.equal(history.length, 2);
   assert.equal(saves, 2);
   assert.equal(pixels()[4 * 64 + 5], '#aa0000');

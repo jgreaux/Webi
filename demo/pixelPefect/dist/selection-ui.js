@@ -119,7 +119,7 @@ function createSelectionTool() {
       else return false;
     } else if (tool === 'select' && e.key === 'Escape') {
       if (!cancelPaste()) setTool(previousTool);
-    } else if (floating && e.key === 'Enter') {
+    } else if (floating && e.key === 'Enter' && e.target !== $('cancelPaste')) {
       applyPaste();
     } else return false;
     return true;

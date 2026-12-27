@@ -141,26 +141,72 @@ function restoreHistory(entry){
   clamp();persist();lists();
   if(active!==previous)revealActiveSprite();
 }
-function undo(){finish();if(selection.cancelPaste() || !history.length)return;future.push(historyEntry());restoreHistory(history.pop());}function redo(){finish();if(selection.cancelPaste() || !future.length)return;history.push(historyEntry());restoreHistory(future.pop());}function clamp(){stopPlayback();active=Math.min(active,state.sprites.length-1);selectedLayer=Math.min(selectedLayer,current().layers.length-1);playIndex=Math.min(playIndex,state.sprites.length-1);}$('undo').onclick=undo;$('redo').onclick=redo;
+function undo() {
+  finish();
+  if (selection.cancelPaste() || !history.length) return;
+  future.push(historyEntry());
+  restoreHistory(history.pop());
+}
+function redo() {
+  finish();
+  if (selection.cancelPaste() || !future.length) return;
+  history.push(historyEntry());
+  restoreHistory(future.pop());
+}
+function clamp(){stopPlayback();active=Math.min(active,state.sprites.length-1);selectedLayer=Math.min(selectedLayer,current().layers.length-1);playIndex=Math.min(playIndex,state.sprites.length-1);}$('undo').onclick=undo;$('redo').onclick=redo;
 $('addLayer').onclick=()=>{if(current().layers.length>=32)return toast('Maximum : 32 calques');snapshot();current().layers.unshift(layer('Calque '+(current().layers.length+1)));selectedLayer=0;persist();lists();};$('duplicateLayer').onclick=()=>{if(current().layers.length>=32)return;snapshot();const l=JSON.parse(JSON.stringify(current().layers[selectedLayer]));l.name+=' · copie';current().layers.splice(selectedLayer,0,l);persist();lists();};$('deleteLayer').onclick=()=>{if(current().layers.length===1)return toast('Conservez au moins un calque');snapshot();current().layers.splice(selectedLayer,1);clamp();persist();lists();};function moveLayer(d){const n=selectedLayer+d,ls=current().layers;if(n<0||n>=ls.length)return;snapshot();[ls[n],ls[selectedLayer]]=[ls[selectedLayer],ls[n]];selectedLayer=n;persist();lists();}$('layerUp').onclick=()=>moveLayer(-1);$('layerDown').onclick=()=>moveLayer(1);$('opacity').onpointerdown=snapshot;$('opacity').onkeydown=e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))snapshot();};$('opacity').oninput=e=>{current().layers[selectedLayer].opacity=+e.target.value;$('opacityValue').textContent=e.target.value+' %';render();persist();};
 $('addSprite').onclick=()=>{if(state.sprites.length>=128)return toast('Maximum : 128 sprites');snapshot();const duplicate=mode==='animation';state.sprites.push(duplicate?JSON.parse(JSON.stringify(current())):{name:'Sprite '+(state.sprites.length+1),layers:[layer('Calque 1')]});active=state.sprites.length-1;if(duplicate&&state.animation)state.animation.push(active);if(duplicate)current().name='Image '+(active+1);selectedLayer=0;persist();lists();};
 $('deleteSprite').onclick=()=>{if(state.sprites.length===1)return toast('Conservez au moins un sprite');finish();snapshot();const removed=active;state.sprites.splice(removed,1);state.map=state.map.map(cell=>mapStack(cell).filter(n=>n!==removed).map(n=>n>removed?n-1:n));if(state.animation)state.animation=state.animation.filter(n=>n!==removed).map(n=>n>removed?n-1:n);selectedLayer=0;clamp();persist();lists();toast('Sprite supprimé · Ctrl Z pour annuler');};
-function setMode(m){
+function setMode(m) {
   finish();
-  if (m === 'map' && tool === 'select') setTool('pencil');
-  mode=m;updateMirrors();$('mapTools').hidden=m!=='map';$('animationHelp').hidden=m!=='animation';document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));canvas.width=m==='map'?512:64;canvas.height=m==='map'?384:64;$('canvasWrap').style.aspectRatio=m==='map'?'4 / 3':'1';$('dimensions').textContent=m==='map'?'8 × 6 tuiles':'64 × 64 px';$('timelineTitle').firstChild.textContent=m==='animation'?'IMAGES DE L’ANIMATION ':'SPRITES ';$('addSprite').textContent=m==='animation'?'+ Dupliquer l’image':'+ Nouveau sprite';$('bottomHint').textContent=m==='map'?'Ajout par-dessus · Gomme : vider toute la case':'Glissez sur la toile pour dessiner';view.reset();lists();}document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+  const map = m === 'map', animation = m === 'animation';
+  if (map && tool === 'select') setTool('pencil');
+  mode = m;
+  updateMirrors();
+  $('mapTools').hidden = !map;
+  $('animationHelp').hidden = !animation;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  canvas.width = map ? 512 : 64;
+  canvas.height = map ? 384 : 64;
+  $('dimensions').textContent = map ? '8 × 6 tuiles' : '64 × 64 px';
+  $('timelineTitle').firstChild.textContent = animation ? 'IMAGES DE L’ANIMATION ' : 'SPRITES ';
+  $('addSprite').textContent = animation ? '+ Dupliquer l’image' : '+ Nouveau sprite';
+  $('bottomHint').textContent = map ? 'Ajout par-dessus · Gomme : vider toute la case' : 'Alt + glisser pour déplacer la vue';
+  lists();
+  view.reset();
+}
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('onion').onclick=()=>{onion=!onion;$('onion').classList.toggle('selected',onion);render();};function startTimer(){clearInterval(timer);if(playing)timer=setInterval(()=>{const sequence=frames();if(!sequence.length){stopPlayback();return;}playIndex=sequence[(sequence.indexOf(playIndex)+1)%sequence.length];renderPreview();},1000/Math.max(1,Math.min(30,+$('fps').value||6)));}$('play').onclick=()=>{const sequence=frames();if(!sequence.length)return toast('Cochez au moins un sprite dans Animation');playing=!playing;playIndex=sequence.includes(active)?active:sequence[0];$('play').textContent=playing?'Ⅱ':'▶';startTimer();renderPreview();};$('fps').onchange=()=>{$('fps').value=Math.max(1,Math.min(30,+$('fps').value||6));startTimer();};$('projectName').onchange=e=>{snapshot();state.name=e.target.value.trim()||'Sans titre';e.target.value=state.name;persist();};
-function toast(s){$('toast').textContent=s;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2600);}function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}const filename=()=>state.name.replace(/[^a-z0-9à-ÿ_-]/gi,'-');$('exportProject').onclick=()=>{download(new Blob([JSON.stringify(state)],{type:'application/json'}),filename()+'.pixel.json');toast('Projet exporté avec ses calques');};$('importProject').onclick=()=>$('fileInput').click();$('fileInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>15000000)throw Error();const s=JSON.parse(await f.text());if(!valid(s))throw Error();await importProjectToLibrary(s);toast('Projet importé');}catch{toast('Fichier de projet invalide');}e.target.value='';};$('export').onclick=()=>{$('exportType').value=mode==='map'?'map':mode==='animation'?'animation':'sheet';$('exportDialog').showModal();};$('download').onclick=()=>{const type=$('exportType').value;let c;if(type==='map')c=mapCanvas();else if(type==='sprite')c=composite(current());else{const sprites=type==='animation'?frames().map(i=>state.sprites[i]):state.sprites;if(!sprites.length)return toast('Cochez au moins un sprite dans Animation');const n=Math.max(1,Math.min(32,Math.floor(+$('columns').value)||1));c=document.createElement('canvas');c.width=n*64;c.height=Math.ceil(sprites.length/n)*64;const x=c.getContext('2d');sprites.forEach((s,i)=>x.drawImage(composite(s),(i%n)*64,Math.floor(i/n)*64));}c.toBlob(b=>{if(b)download(b,filename()+'-'+type+'.png');});$('exportDialog').close();toast('Export PNG prêt');};function handleEditorKeydown(e){
-  if((typeof projectBusy!=='undefined'&&projectBusy)||$('exportDialog').open||$('imageDialog').open||$('projectsDialog').open||$('renameSpriteDialog').open)return;
-  const target=e.target,tag=target?.tagName;
-  const editingText=target?.isContentEditable||tag==='TEXTAREA'||tag==='SELECT'||(tag==='INPUT'&&!['range','color','checkbox','radio','button'].includes(target.type));
-  if(editingText)return;
-  if(selection.keydown(e)){e.preventDefault();return;}
-  if(e.key==='Escape' && view.exit()){e.preventDefault();return;}
-  if((e.ctrlKey||e.metaKey)&&(e.key.toLowerCase()==='z'||e.code==='KeyZ')){e.preventDefault();e.shiftKey?redo():undo();return;}
-  if(e.ctrlKey || e.metaKey || e.altKey)return;
-  const t={b:'pencil',e:'eraser',f:'fill',i:'picker',l:'line',r:'rect',m:'select'}[e.key.toLowerCase()];if(t)setTool(t);
-  if(e.code==='Space'){e.preventDefault();$('play').click();}
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = message;
+  $('toast').classList.add('show');
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2200);
+}
+function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}const filename=()=>state.name.replace(/[^a-z0-9à-ÿ_-]/gi,'-');$('exportProject').onclick=()=>{download(new Blob([JSON.stringify(state)],{type:'application/json'}),filename()+'.pixel.json');toast('Projet exporté avec ses calques');};$('importProject').onclick=()=>$('fileInput').click();$('fileInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>15000000)throw Error();const s=JSON.parse(await f.text());if(!valid(s))throw Error();await importProjectToLibrary(s);toast('Projet importé');}catch{toast('Fichier de projet invalide');}e.target.value='';};$('export').onclick=()=>{$('exportType').value=mode==='map'?'map':mode==='animation'?'animation':'sheet';$('exportDialog').showModal();};$('download').onclick=()=>{const type=$('exportType').value;let c;if(type==='map')c=mapCanvas();else if(type==='sprite')c=composite(current());else{const sprites=type==='animation'?frames().map(i=>state.sprites[i]):state.sprites;if(!sprites.length)return toast('Cochez au moins un sprite dans Animation');const n=Math.max(1,Math.min(32,Math.floor(+$('columns').value)||1));c=document.createElement('canvas');c.width=n*64;c.height=Math.ceil(sprites.length/n)*64;const x=c.getContext('2d');sprites.forEach((s,i)=>x.drawImage(composite(s),(i%n)*64,Math.floor(i/n)*64));}c.toBlob(b=>{if(b)download(b,filename()+'-'+type+'.png');});$('exportDialog').close();toast('Export PNG prêt');};
+function handleEditorKeydown(e) {
+  if ((typeof projectBusy !== 'undefined' && projectBusy) || $('exportDialog').open || $('imageDialog').open || $('projectsDialog').open || $('renameSpriteDialog').open) return;
+  const target = e.target, tag = target?.tagName;
+  const editingText = target?.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' ||
+    (tag === 'INPUT' && !['range', 'color', 'checkbox', 'radio', 'button'].includes(target.type));
+  if (editingText) return;
+  if (selection.keydown(e) || (e.key === 'Escape' && view.exit())) {
+    e.preventDefault();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'z' || e.code === 'KeyZ')) {
+    e.preventDefault();
+    e.shiftKey ? redo() : undo();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = {b:'pencil', e:'eraser', f:'fill', i:'picker', l:'line', r:'rect', m:'select'}[e.key.toLowerCase()];
+  if (t) setTool(t);
+  if (e.code === 'Space' && tag !== 'BUTTON') {
+    e.preventDefault();
+    $('play').click();
+  }
 }
 const view = createCanvasView(canvas, $('canvasViewport'), $('canvasWrap'));
 const selection = createSelectionTool();

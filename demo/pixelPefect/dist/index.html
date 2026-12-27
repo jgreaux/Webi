@@ -7,7 +7,7 @@
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1" stroke-dasharray="3 3"/></svg>
     Sélection
   </button>
-  <button id="loupe" aria-pressed="true" title="Loupe de précision au doigt ou au stylet">
+  <button id="loupe" aria-pressed="true" title="Loupe de précision pendant le tracé">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M8 10h4m-2-2v4"/></svg>
     Loupe
   </button>
@@ -39,8 +39,8 @@
   <div class="workspace-top">
     <div><span class="file-icon">▦</span><strong id="canvasTitle">Petit gardien</strong><span class="badge" id="dimensions">64 × 64 px</span></div>
     <div class="actions">
-      <button id="undo" title="Annuler (Ctrl Z / Cmd Z)" aria-label="Annuler la dernière action">↶</button>
-      <button id="redo" title="Rétablir (Ctrl Maj Z / Cmd Maj Z)" aria-label="Rétablir la dernière action">↷</button><i></i>
+      <button id="undo" title="Annuler : toucher à deux doigts ou Ctrl Z / Cmd Z" aria-label="Annuler la dernière action">↶</button>
+      <button id="redo" title="Rétablir : toucher à trois doigts ou Ctrl Maj Z / Cmd Maj Z" aria-label="Rétablir la dernière action">↷</button><i></i>
       <button id="grid" aria-label="Afficher la grille" aria-pressed="true" class="selected" title="Afficher la grille">▦</button>
       <button id="onion" aria-label="Pelure d’oignon" title="Pelure d’oignon">◉</button>
       <button id="fullscreen" aria-label="Plein écran" title="Plein écran" aria-pressed="false">
@@ -64,7 +64,7 @@
     <div class="canvas-meta"><span id="coords">X : — &nbsp; Y : —</span><span id="gestureHint">Appui long : pipette · Pincer : zoom</span></div>
   </div>
   <div class="workspace-bottom">
-    <span><span class="dot"></span> <span id="toolName">Crayon</span> <small id="bottomHint">Glissez sur la toile pour dessiner</small></span>
+    <span><span class="dot"></span> <span id="toolName">Crayon</span> <small id="bottomHint">Alt + glisser pour déplacer la vue</small></span>
     <div><button id="zoomOut" aria-label="Réduire le zoom">−</button><span id="zoomLabel">700 %</span><button id="zoomIn" aria-label="Augmenter le zoom">+</button><button id="fit">Ajuster</button></div>
   </div>
   <section class="timeline"><div class="timeline-heading"><strong id="timelineTitle">SPRITES <span id="spriteCount">4</span></strong><div class="sprite-actions"><button id="spritePrevious" title="Déplacer le sprite actif vers la gauche" aria-label="Déplacer le sprite actif vers la gauche">←</button><button id="spriteNext" title="Déplacer le sprite actif vers la droite" aria-label="Déplacer le sprite actif vers la droite">→</button><button id="renameSprite" title="Renommer le sprite sélectionné">✎ Renommer</button><button id="deleteSprite" title="Supprimer le sprite actif">⌫ Supprimer</button><button id="addSprite">+ Nouveau sprite</button></div></div><p id="animationHelp" hidden>Cochez les sprites à animer · glissez ⠿ pour changer leur ordre.</p><div id="sprites"></div></section></section>

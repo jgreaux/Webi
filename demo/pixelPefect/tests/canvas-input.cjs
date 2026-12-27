@@ -46,7 +46,8 @@ vm.runInContext(`
   assert.equal(JSON.stringify(state), before);
   assert.equal(saves, 2, 'pinching and panning do not save');
   assert.equal(future.length, 1, 'navigation preserves redo');
-  tap(3);
+  down(1, 40); down(2, 110); down(3, 295);
+  up(2, 110); up(1, 40); up(3, 295);
   assert.equal(JSON.stringify(state), painted);
   assert.equal($('canvasWrap').style.width, '896px', 'history does not reset zoom');
   $('fit').click();
@@ -54,6 +55,9 @@ vm.runInContext(`
   assert.equal($('canvasWrap').style.width, '448px');
 
   // Invalid chords, cancelled touches and extra fingers midway through a stroke.
+  down(1, 50); down(2, 120); move(1, 45); move(2, 125); up(1, 45); up(2, 125);
+  assert.notEqual($('canvasWrap').style.width, '448px', 'small pinch must not trigger undo');
+  $('fit').click();
   tap(4);
   down(1, 40); down(2, 120); tick(600); up(1, 40); up(2, 120);
   down(1, 40); down(2, 120); canvas.onpointercancel(touch(2, 120)); up(1, 40);

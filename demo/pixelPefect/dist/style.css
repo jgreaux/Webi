@@ -68,9 +68,10 @@ button {touch-action:manipulation}
   .layer-actions button {font-size:20px}
 }
 
-@media (any-pointer:coarse) and (min-width:761px) {
+@media (min-width:761px) {
   main {height:auto;min-height:max(740px,calc(100vh - 190px))}
-  .canvas-area {flex:1 0 auto}
+}
+@media (any-pointer:coarse) and (min-width:761px) {
   .left {padding-inline:12px}
   .layers-title {margin-top:18px}
   #layers {max-height:211px;overflow-y:auto}
@@ -151,6 +152,7 @@ button {touch-action:manipulation}
 #selectionBox.placing {border-color:var(--lime);outline:1px solid #26390e}
 .canvas-meta {font:10px 'DM Sans',sans-serif;color:#95a18f;align-items:center;gap:5px}
 .canvas-meta>span:last-child {font-size:10px;letter-spacing:0}
+#toast {width:max-content;max-width:calc(100% - 24px);text-align:center}
 #canvasWrap.mirror-x:before, #canvasWrap.mirror-y:after {
   content:'';position:absolute;pointer-events:none;z-index:1;filter:drop-shadow(0 0 1px #111);
 }
@@ -194,6 +196,7 @@ button {touch-action:manipulation}
 .focus-mode #canvasViewport {flex:1;min-height:0}
 .focus-mode .workspace-top {height:50px}
 .focus-mode #mapTools span {display:none}
+.focus-mode #toast {bottom:60px}
 @media (min-width:761px), (max-height:520px) and (orientation:landscape) {
   .focus-mode main {grid-template-columns:174px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
   .focus-mode .workspace {display:flex;min-height:0}
@@ -215,4 +218,12 @@ button {touch-action:manipulation}
   .focus-mode main {grid-template-rows:auto auto auto minmax(0,1fr) auto}
   .focus-mode :is(.left .setting,#palette) {display:none}
   .focus-mode .canvas-area {grid-row:4}
+}
+/* Only use spare height below a full-width canvas, never shrink it for tools. */
+@media (max-width:760px) and (min-height:calc(100vw + 270px)) {
+  .focus-mode main:has(#mapTools[hidden]) .left .setting {display:flex}
+}
+@media (max-width:760px) and (min-height:calc(100vw + 422px)) {
+  .focus-mode main:has(#mapTools[hidden]) #palette {display:grid}
+  .focus-mode .swatch {height:38px}
 }

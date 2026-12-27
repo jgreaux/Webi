@@ -19,9 +19,24 @@ Les données restent dans le navigateur utilisé. Exportez régulièrement le pr
 
 ## Dessiner au doigt
 
-Posez un doigt sur la toile et faites-le glisser pour dessiner. Le trait reste sous le contrôle de ce doigt, même si un autre touche la toile. Pour faire défiler la page, commencez le geste en dehors de la toile. Les flèches ↶ et ↷ annulent et rétablissent un trait entier sans déplacer la vue.
+| Geste sur la toile | Résultat |
+| --- | --- |
+| Toucher ou glisser avec un doigt | Poser un pixel ou tracer. La **Loupe** montre les 9 × 9 pixels autour de la cible et encadre le pixel visé. Le bouton Loupe permet de la désactiver. |
+| Maintenir le doigt immobile environ une demi-seconde | Prélever la couleur visible sans changer d’outil ni tracer. Un pixel transparent conserve la couleur active. |
+| Pincer ou écarter deux doigts | Zoomer autour du point situé entre les doigts. **Ajuster** recentre la toile et réinitialise le zoom. |
+| Glisser avec deux doigts | Déplacer la vue sans modifier le dessin. À la souris : Alt + glisser ou glisser avec le bouton du milieu. |
+| Toucher brièvement à deux ou trois doigts | Deux doigts annulent, trois rétablissent, comme les flèches ↶ et ↷. La vue reste en place. |
 
-Sur téléphone, les outils et la couleur active se trouvent au-dessus de la toile. Le zoom, la taille du pinceau et la palette sont juste en dessous.
+Le deuxième doigt abandonne le trait en cours. Relevez tous les doigts avant de recommencer à dessiner. Le zoom, le déplacement et l’historique fonctionnent aussi sur les maps. Pour faire défiler la page, commencez le geste hors de la zone de dessin.
+
+Le bouton **Plein écran** en haut à droite de la toile masque les panneaux secondaires. Touchez-le à nouveau pour revenir. Si le navigateur ou Webdesk bloque le plein écran natif, l’éditeur occupe tout l’espace disponible dans sa fenêtre.
+
+## Symétrie et sélection
+
+- **Miroir ↔** reproduit le dessin de gauche à droite et **Miroir ↕** de haut en bas. Combinez les deux pour dessiner dans les quatre quadrants. Crayon, gomme, ligne, rectangle et remplissage suivent les axes indiqués. Un seul geste annule toutes les marques du trait.
+- **Sélection** (`M`) : glissez pour encadrer une zone du calque actif. Glissez depuis l’intérieur pour la déplacer, depuis l’extérieur pour en choisir une autre. **Terminer** revient à l’outil précédent.
+- **Copier**, puis **Coller** : touchez la destination ou faites glisser l’aperçu. **Valider** (Entrée) applique la copie, **Annuler** (Échap) l’abandonne. Les pixels transparents n’effacent pas la destination. Les raccourcis Ctrl/Cmd + C et Ctrl/Cmd + V fonctionnent aussi.
+- La copie peut être réutilisée sur un autre calque ou sprite du même projet. Le presse-papiers est interne et temporaire. Les guides, la loupe, le cadre et les collages non validés ne sont pas enregistrés ni exportés.
 
 ## Import d’image
 
