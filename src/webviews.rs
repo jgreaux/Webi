@@ -1090,7 +1090,7 @@ mod download_tests {
                 "__WEBDESK_ALLOWED__",
                 &format!("location.href.startsWith('{}'+ '/')", ORIGIN)
             ),
-            "addEventListener('error', e => window.ipc.postMessage('SMOKE_ERROR:'+e.message)); addEventListener('unhandledrejection', e => window.ipc.postMessage('SMOKE_ERROR:'+String(e.reason))); setInterval(()=>{if(document.querySelectorAll('.note-cell').length===416&&!document.getElementById('save').disabled)window.ipc.postMessage('SMOKE_READY');},50);"
+            "addEventListener('error', e => window.ipc.postMessage('SMOKE_ERROR:'+e.message)); addEventListener('unhandledrejection', e => window.ipc.postMessage('SMOKE_ERROR:'+String(e.reason))); setInterval(()=>{if(document.querySelectorAll('.note-cell').length===800&&!document.getElementById('save').disabled)window.ipc.postMessage('SMOKE_READY');},50);"
         );
         init.push_str(&blob_download_script(ORIGIN));
         let view = WebViewBuilder::new_with_web_context(&mut context)

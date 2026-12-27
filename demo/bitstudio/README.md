@@ -1,6 +1,6 @@
 # Bit Studio
 
-Petit composeur audio 8 bits pour WebDesk. Deux pistes, une grille de notes et des fichiers WAV, sans service externe ni dépendance JavaScript à installer. Le projet démarre vide, sans mélodie ou morceau préchargé.
+Petit composeur audio 8 bits pour WebDesk. Six pistes, une grille de notes et des fichiers WAV, sans service externe ni dépendance JavaScript à installer. Le projet démarre vide, sans mélodie ou morceau préchargé.
 
 ## Ouvrir
 
@@ -18,19 +18,21 @@ Ne pas ouvrir avec `file://`, refusé par l'adaptateur officiel de stockage WebD
 ## Composer
 
 - Cliquez dans la grille pour poser une note. Cliquez à nouveau pour l'effacer. Une piste joue une note au maximum par pas.
-- Choisissez **Carré** ou **Triangle** pour modifier chacune des deux pistes, jouées ensemble.
-- La grille couvre **Do4 à Do5**, avec **16, 32 ou 64 pas**. Un pas est une double croche, soit un quart de temps. Réglez le tempo entre **40 et 240 BPM**.
+- Choisissez **Square**, **Pulse** (largeur 25 %), **Triangle**, **Saw**, **Sine** ou **Noise** pour modifier chacune des six pistes, jouées ensemble avec un volume indépendant. La hauteur des notes de Noise règle la vitesse du bruit.
+- La grille couvre **Do4 à Do6**, soit deux octaves chromatiques avec le Do final. Saisissez manuellement le nombre de **mesures** : une mesure 4/4 contient **16 pas**. Un pas est une double croche, soit un quart de temps. Réglez le tempo entre **40 et 240 BPM**. La limite de 60 secondes autorise par exemple 30 mesures à 120 BPM, ou 60 à 240 BPM. Une longueur ou un ralentissement dépassant cette limite est refusé sans modifier les notes.
+- Les notes identiques consécutives d'une même piste forment une seule note tenue, sans redémarrer la phase ni l'enveloppe entre les cases. Laissez un pas vide pour séparer deux attaques.
+- Cliquez sur un numéro de la règle pour placer le **départ de lecture**, y compris pendant la lecture. Le départ reste sélectionné après l'arrêt. **Revenir au début** le replace au premier pas. En mode Boucle, la partie entre ce départ et la fin est répétée. La règle est également accessible au clavier avec Tab puis Entrée ou Espace.
 - **Écouter**, **Arrêter** et **Boucle** contrôlent la lecture. Modifier la composition arrête la lecture, pour ne pas laisser jouer un ancien rendu.
 - Flèches dans la grille pour déplacer le focus, Entrée ou Espace pour poser/effacer une note. Échap arrête le son. Ctrl/Cmd+S enregistre.
 
-Aucun son n'est lancé avant une action sur **Écouter**. La lecture utilise exactement les échantillons PCM 8 bits du fichier WAV exporté, avec un taux d'échantillonnage de 22 050 Hz. Les enveloppes courtes atténuent les clics. Un mélange trop fort est réduit avant quantification pour éviter la saturation.
+Poser une note permet de préécouter l'instrument. **Écouter** lance la séquence depuis le départ choisi, avec exactement les échantillons PCM 8 bits du fichier WAV exporté, à 22 050 Hz. Le curseur ne tronque pas les exports. Les enveloppes courtes atténuent les clics aux extrémités des notes tenues. Un mélange trop fort est réduit avant quantification pour éviter la saturation.
 
 ## Importer et exporter
 
 **Importer** accepte deux formats :
 
 - **WAV PCM non signé 8 bits**, mono ou stéréo, limité à 60 secondes. Les fichiers stéréo sont mélangés en mono et rééchantillonnés à 22 050 Hz. Les WAV 16/24/32 bits, le MP3, l'OGG et les conteneurs incorrects sont refusés avec un message. L'audio importé apparaît séparément avec sa forme d'onde. Il se joue depuis le début et peut accompagner de nouvelles notes. **Il n'est pas transcrit en notes.**
-- **Projet JSON Bit Studio v1**, qui restaure les notes, le tempo, les volumes et l'audio importé éventuel. Les valeurs et les tailles sont contrôlées avant de remplacer la composition courante.
+- **Projet JSON Bit Studio v2**, qui restaure les notes, le tempo, les volumes et l'audio importé éventuel. Les anciens projets **v1** sont migrés automatiquement : les pistes carré et triangle sont préservées, les quatre nouvelles pistes sont vides. Les valeurs et les tailles sont contrôlées avant de remplacer la composition courante.
 
 L'import et **Nouveau** demandent confirmation avant de remplacer une composition non vide. Raccourcir la grille demande confirmation si cela supprime des notes.
 
@@ -80,9 +82,9 @@ podman run --rm --userns=keep-id --security-opt label=disable \
   localhost/webi-fedora:45 sh -c 'npm run check && npm test'
 ```
 
-Les **31 tests unitaires** ont été exécutés avec succès sous Node.js 22.23.4. Ils couvrent le modèle, la synthèse déterministe, le WAV (en-têtes, padding, tailles et blocs inconnus), les limites de durée, le mélange stéréo et le rééchantillonnage, les sauvegardes concurrentes, les erreurs de stockage et l'intégrité des exports base64.
+Les **34 tests unitaires** couvrent le modèle, les mesures manuelles, les deux octaves, la migration v1, la continuité de phase et d'enveloppe des six instruments, la synthèse déterministe, le WAV (en-têtes, padding, tailles et blocs inconnus), les limites de durée, le mélange stéréo et le rééchantillonnage, les sauvegardes concurrentes, les erreurs de stockage et l'intégrité des exports base64.
 
-Les **13 scénarios d'interface** passent aussi sous Chromium dans un contexte isolé : édition, clavier, lecture/boucle/arrêt, stockage IndexedDB officiel, téléchargements WAV et JSON, réimports, rejet d'un WAV incorrect, restauration au rechargement et affichage mobile. Le scénario reproductible est `tests/ui.spec.mjs`. Il est séparé de `npm test`, Playwright n'étant pas une dépendance de la démo.
+Les scénarios d'interface sous Chromium utilisent un contexte isolé : édition sur six instruments, clavier et deux octaves, mesures manuelles, curseur à l'arrêt et en lecture, boucle depuis le curseur, lecture/arrêt, stockage IndexedDB officiel, téléchargements WAV et JSON, réimports, rejet d'un WAV incorrect, restauration au rechargement et affichage mobile. Le scénario reproductible est `tests/ui.spec.mjs`. Il est séparé de `npm test`, Playwright n'étant pas une dépendance de la démo.
 
 Pour le rejouer, installer Playwright et Chromium dans un environnement de développement séparé, démarrer le serveur HTTP ci-dessus, puis lancer :
 
@@ -94,7 +96,7 @@ BITSTUDIO_PLAYWRIGHT_MODULE=/chemin/vers/node_modules/playwright/index.mjs \
 
 `BITSTUDIO_URL` permet de changer l'URL locale et `BITSTUDIO_TEST_ARTIFACTS` le répertoire des captures, journaux et fichiers de test (par défaut `test-results/bitstudio` à la racine du dépôt, hors du dossier importable). Ce test utilise un profil neuf et ne lit pas la composition d'un utilisateur. L'audio Web Audio fonctionne dans ce navigateur de test, mais cela ne remplace pas une écoute humaine sur le matériel audio. Les dialogues de sauvegarde natifs nécessitent une vérification séparée.
 
-Sous Linux/WebKitGTK, un test natif séparé charge réellement cette démo via le protocole WebDesk, vérifie ses 416 cases initiales, enregistre une note avec le pont natif, puis exporte un WAV. Le fichier téléchargé est identique à la copie privée et garde le nom `sans-titre.wav`. Le test remplace le choix de destination par un dossier temporaire : il valide le moteur de téléchargement, pas une interaction humaine avec le dialogue. Un autre test vérifie le téléchargement après réutilisation d'un profil et le refus de transformer un Blob HTML en document. Ces deux tests graphiques sont ignorés par défaut et se lancent séparément dans une session GTK.
+Sous Linux/WebKitGTK, un test natif séparé charge cette démo via le protocole WebDesk, attend ses 800 cases initiales, enregistre une note avec le pont natif, puis exporte un WAV. Il compare le fichier téléchargé à la copie privée et vérifie le nom `sans-titre.wav`. Le test remplace le choix de destination par un dossier temporaire : il valide le moteur de téléchargement, pas une interaction humaine avec le dialogue. Un autre test vérifie le téléchargement après réutilisation d'un profil et le refus de transformer un Blob HTML en document. Ces deux tests graphiques sont ignorés par défaut et se lancent séparément dans une session GTK. Ils n'ont pas été réexécutés pour cette évolution du séquenceur.
 
 ## Fichiers
 

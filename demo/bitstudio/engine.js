@@ -1,9 +1,11 @@
 // Pure, deterministic audio model. No browser audio context or musical presets.
 export const SAMPLE_RATE = 22050;
 export const MAX_SECONDS = 60;
-export const PITCHES = Object.freeze(Array.from({ length: 13 }, (_, i) => 60 + i));
+export const PITCHES = Object.freeze(Array.from({ length: 25 }, (_, i) => 60 + i));
 const MAX_SAMPLES = SAMPLE_RATE * MAX_SECONDS;
-const WAVES = ['square', 'triangle'];
+export const WAVES = Object.freeze(['square', 'pulse', 'triangle', 'saw', 'sine', 'noise']);
+export const STEPS_PER_BAR = 16;
+export const maxMeasures = bpm => Math.floor(MAX_SECONDS * bpm / 240);
 const fail = (message) => { throw new Error(message); };
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -32,24 +34,25 @@ function sampleBytes(sample) {
 }
 export function createProject() {
   return {
-    format: 'webdesk-bitstudio', version: 1, name: 'Sans titre', bpm: 120, steps: 32,
+    format: 'webdesk-bitstudio', version: 2, name: 'Sans titre', bpm: 120, steps: 32,
     tracks: WAVES.map((wave) => ({ wave, gain: 0.4, notes: Array(32).fill(null) })), sample: null,
   };
 }
 export function validateProject(value) {
   keys(value, ['format', 'version', 'name', 'bpm', 'steps', 'tracks', 'sample'], 'Projet');
-  if (value.format !== 'webdesk-bitstudio' || value.version !== 1) fail('Format ou version du projet non pris en charge.');
+  if (value.format !== 'webdesk-bitstudio' || ![1, 2].includes(value.version)) fail('Format ou version du projet non pris en charge.');
   validName(value.name, 'Projet');
   if (!finite(value.bpm) || value.bpm < 40 || value.bpm > 240) fail('Le tempo doit être compris entre 40 et 240 BPM.');
-  if (![16, 32, 64].includes(value.steps)) fail('La grille doit contenir 16, 32 ou 64 pas.');
-  if (!Array.isArray(value.tracks) || value.tracks.length !== 2) fail('Le projet doit contenir exactement deux pistes.');
+  if (!Number.isInteger(value.steps) || value.steps < 16 || value.steps % 16 !== 0 || value.steps > maxMeasures(value.bpm) * 16) fail('La grille doit contenir des mesures entières, limitées à 60 secondes.');
+  const waves = value.version === 1 ? ['square', 'triangle'] : WAVES;
+  if (!Array.isArray(value.tracks) || value.tracks.length !== waves.length) fail('Nombre de pistes incorrect.');
   const tracks = Array.from(value.tracks, (track, index) => {
     keys(track, ['wave', 'gain', 'notes'], 'Piste');
-    if (track.wave !== WAVES[index]) fail('Les pistes attendues sont carrée puis triangle.');
+    if (track.wave !== waves[index]) fail('Ordre des instruments incorrect.');
     if (!finite(track.gain) || track.gain < 0 || track.gain > 1) fail('Le gain doit être compris entre 0 et 1.');
     if (!Array.isArray(track.notes) || track.notes.length !== value.steps) fail('La longueur des notes doit correspondre à la grille.');
     const notes = Array.from(track.notes, (note) => {
-      if (note !== null && (!Number.isInteger(note) || note < 60 || note > 72)) fail('Chaque note doit être vide ou un entier MIDI de 60 à 72.');
+      if (note !== null && (!Number.isInteger(note) || note < 60 || note > 84)) fail('Chaque note doit être vide ou un entier MIDI de 60 à 84.');
       return note;
     });
     return { wave: track.wave, gain: track.gain, notes };
@@ -59,7 +62,8 @@ export function validateProject(value) {
     sampleBytes(value.sample);
     sample = { name: value.sample.name, rate: SAMPLE_RATE, pcm: value.sample.pcm };
   }
-  return { format: value.format, version: 1, name: value.name, bpm: value.bpm, steps: value.steps, tracks, sample };
+  const migrated = WAVES.map(wave => tracks.find(track => track.wave === wave) ?? { wave, gain: 0.4, notes: Array(value.steps).fill(null) });
+  return { format: value.format, version: 2, name: value.name, bpm: value.bpm, steps: value.steps, tracks: migrated, sample };
 }
 export function hasSound(project) {
   const p = validateProject(project);
@@ -93,19 +97,42 @@ export function render(project) {
   if (p.sample) output.set(decodeSample(p.sample).subarray(0, output.length));
   const stepSamples = SAMPLE_RATE * 60 / p.bpm / 4;
   for (const track of p.tracks) {
-    track.notes.forEach((pitch, step) => {
-      if (pitch === null || track.gain === 0) return;
-      const start = Math.round(step * stepSamples);
-      const end = Math.min(output.length, Math.round((step + 1) * stepSamples));
+    // Merge adjacent identical pitches before applying phase and envelope.
+    for (let step = 0; step < p.steps;) {
+      const pitch = track.notes[step];
+      const first = step++;
+      if (pitch === null || track.gain === 0) continue;
+      while (step < p.steps && track.notes[step] === pitch) step++;
+      const start = Math.round(first * stepSamples);
+      const end = Math.min(output.length, Math.round(step * stepSamples));
       const frequency = 440 * 2 ** ((pitch - 69) / 12);
+      let noise = (first + 1) * 1234567 + pitch;
+      let noiseValue = 0, noiseCycle = -1;
       for (let i = start; i < end; i++) {
         const offset = i - start;
-        const phase = (offset * frequency / SAMPLE_RATE) % 1;
-        const oscillator = track.wave === 'square' ? (phase < 0.5 ? 1 : -1) : 1 - 4 * Math.abs(phase - 0.5);
+        const cycles = offset * frequency / SAMPLE_RATE;
+        const phase = cycles % 1;
+        let oscillator;
+        switch (track.wave) {
+          case 'square': oscillator = phase < 0.5 ? 1 : -1; break;
+          case 'pulse': oscillator = phase < 0.25 ? 1 : -1; break;
+          case 'triangle': oscillator = 1 - 4 * Math.abs(phase - 0.5); break;
+          case 'saw': oscillator = 2 * phase - 1; break;
+          case 'sine': oscillator = Math.sin(2 * Math.PI * phase); break;
+          case 'noise':
+            // Seeded, pitch-dependent sample-and-hold noise, identical on export.
+            if (Math.floor(cycles * 8) !== noiseCycle) {
+              noiseCycle = Math.floor(cycles * 8);
+              noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0;
+              noiseValue = noise / 2147483648 - 1;
+            }
+            oscillator = noiseValue;
+            break;
+        }
         const envelope = Math.max(0, Math.min(1, offset / (SAMPLE_RATE * 0.002), (end - 1 - i) / (SAMPLE_RATE * 0.015)));
         output[i] += oscillator * envelope * track.gain;
       }
-    });
+    }
   }
   let peak = 0;
   for (const value of output) peak = Math.max(peak, Math.abs(value));
