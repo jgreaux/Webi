@@ -111,15 +111,35 @@ $('addSprite').onclick=()=>{if(state.sprites.length>=128)return toast('Maximum :
 $('deleteSprite').onclick=()=>{if(state.sprites.length===1)return toast('Conservez au moins un sprite');finish();snapshot();const removed=active;state.sprites.splice(removed,1);state.map=state.map.map(cell=>mapStack(cell).filter(n=>n!==removed).map(n=>n>removed?n-1:n));if(state.animation)state.animation=state.animation.filter(n=>n!==removed).map(n=>n>removed?n-1:n);selectedLayer=0;clamp();persist();lists();toast('Sprite supprimé · Ctrl Z pour annuler');};
 function setMode(m){finish();mode=m;$('mapTools').hidden=m!=='map';$('animationHelp').hidden=m!=='animation';document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));canvas.width=m==='map'?512:64;canvas.height=m==='map'?384:64;$('canvasWrap').style.aspectRatio=m==='map'?'4 / 3':'1';$('dimensions').textContent=m==='map'?'8 × 6 tuiles':'64 × 64 px';$('timelineTitle').firstChild.textContent=m==='animation'?'IMAGES DE L’ANIMATION ':'SPRITES ';$('addSprite').textContent=m==='animation'?'+ Dupliquer l’image':'+ Nouveau sprite';$('bottomHint').textContent=m==='map'?'Ajout par-dessus · Gomme : vider toute la case':'Glissez sur la toile pour dessiner';updateSize();lists();}document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 function maxZoom(){return Math.min(12,($('canvasWrap').parentElement.clientWidth-40)/64);}
+function updateGrid(width,height){
+  const board=$('checkerboard'),grid=$('gridOverlay');
+  const cell=mode==='map'?64:1,cols=canvas.width/cell,rows=canvas.height/cell;
+  // Scale the checkerboard exactly like the artwork, including at fractional zoom.
+  if(board.width!==cols||board.height!==rows){
+    board.width=cols;board.height=rows;
+    const bg=board.getContext('2d');
+    bg.fillStyle='#353b33';bg.fillRect(0,0,cols,rows);
+    bg.fillStyle='#2e332d';
+    for(let y=0;y<rows;y++)for(let x=1-y%2;x<cols;x+=2)bg.fillRect(x,y,1,1);
+  }
+  grid.style.display=showGrid?'block':'none';
+  if(!showGrid)return;
+  // Round each boundary independently, not the cell size (e.g. 350 / 64).
+  const ratio=window.devicePixelRatio||1;
+  grid.width=Math.round(width*ratio);grid.height=Math.round(height*ratio);
+  const lines=grid.getContext('2d');
+  lines.fillStyle='#c1d7a61a';
+  for(let x=1;x<cols;x++)lines.fillRect(Math.round(x*grid.width/cols),0,1,grid.height);
+  for(let y=1;y<rows;y++)lines.fillRect(0,Math.round(y*grid.height/rows),grid.width,1);
+}
 function updateSize(){
-  const limit=maxZoom(),w=64*Math.min(zoom,limit);
+  const limit=maxZoom(),w=64*Math.min(zoom,limit),h=w*canvas.height/canvas.width;
   $('canvasWrap').style.width=w+'px';
-  $('canvasWrap').style.height=(mode==='map'?w*.75:w)+'px';
+  $('canvasWrap').style.height=h+'px';
   $('zoomLabel').textContent=Math.round(w/64*100)+' %';
   $('zoomIn').disabled=zoom>=limit;
   $('zoomOut').disabled=zoom<=2;
-  $('gridOverlay').style.display=showGrid?'block':'none';
-  $('gridOverlay').style.backgroundSize=mode==='map'?'12.5% 16.6667%':'calc(100% / 64) calc(100% / 64)';
+  updateGrid(w,h);
 }
 $('zoomIn').onclick=()=>{zoom=Math.min(12,zoom+1);updateSize();};
 $('zoomOut').onclick=()=>{zoom=Math.max(2,Math.ceil(Math.min(zoom,maxZoom()))-1);updateSize();};

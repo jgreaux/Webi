@@ -1,13 +1,31 @@
 const vm=require('vm'),fs=require('fs'),assert=require('assert');const elements=new Map();const context={clearRect(){},drawImage(){},fillRect(){},getImageData(){return {data:[169,198,91,255]}}};function el(){return {value:'',style:{},dataset:{},classList:{toggle(){},add(){},remove(){}},parentElement:{clientWidth:800},clientWidth:800,firstChild:{},children:[],getContext:()=>context,append(...a){this.children.push(...a)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(){},removeAttribute(){},getBoundingClientRect(){return {left:0,top:0,width:448,height:448}},setPointerCapture(){},showModal(){this.open=true},close(){this.open=false},click(){this.onclick?.()},toBlob(fn){fn({})}}}const document={getElementById(id){if(!elements.has(id))elements.set(id,el());return elements.get(id)},createElement:el,createTextNode:s=>s,querySelectorAll(){return []},addEventListener(){}};const sandbox={PixelImport:require('../dist/pixel-import.js'),document,localStorage:{getItem(){return null},setItem(){}},window:{},setTimeout(){},setInterval(){},clearInterval(){},Blob,URL:{createObjectURL(){return 'blob:x'},revokeObjectURL(){}},prompt(){},console};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../dist/app.js'),'utf8'),sandbox);vm.runInContext(`
 function check(condition,message){if(!condition)throw Error(message);}
 function touch(pointerId,clientX){return {pointerId,pointerType:'touch',button:0,clientX,clientY:1,preventDefault(){}};}
+function checkGrid(cols,rows,width,height){
+  const board=$('checkerboard'),grid=$('gridOverlay'),lines=[];
+  const getContext=grid.getContext;
+  grid.getContext=()=>({fillRect(...args){lines.push(args);}});
+  updateSize();grid.getContext=getContext;
+  check(board.width===cols&&board.height===rows,'One checker square per editable cell');
+  check(grid.width===width&&grid.height===height,'Grid follows the displayed canvas resolution');
+  check(lines.length===cols+rows-2,'One line per internal boundary');
+  for(let x=1;x<cols;x++)check(lines[x-1].join() === [Math.round(width*x/cols),0,1,height].join(),'Column drift at '+x);
+  for(let y=1;y<rows;y++)check(lines[cols+y-2].join() === [0,Math.round(height*y/rows),width,1].join(),'Row drift at '+y);
+}
 setMode('sprite');
+checkGrid(64,64,448,448);
 $('canvasWrap').parentElement.clientWidth=390;updateSize();
+checkGrid(64,64,350,350);
 const fittedWidth=$('canvasWrap').style.width;
 check($('zoomIn').disabled,'Zoom in stops at the available width');
 $('zoomOut').click();
+checkGrid(64,64,320,320);
 check(parseFloat($('canvasWrap').style.width)<parseFloat(fittedWidth),'First tap must zoom out on narrow screens');
 $('zoomIn').click();check($('canvasWrap').style.width===fittedWidth,'Zoom in restores the fitted canvas');
+window.devicePixelRatio=2;setMode('animation');checkGrid(64,64,700,700);
+$('grid').click();check($('gridOverlay').style.display==='none','Grid lines can be hidden');
+$('grid').click();check($('gridOverlay').style.display==='block','Grid lines can be restored');
+window.devicePixelRatio=1;setMode('sprite');
 $('canvasWrap').parentElement.clientWidth=800;$('fit').click();
 // The mock canvas displays each sprite pixel at 7 CSS pixels.
 for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
@@ -26,6 +44,7 @@ for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
 projectPersistence=null;
 
 setMode('map');
+checkGrid(8,6,448,336);
 check(valid(state),'Legacy projects remain valid');
 const beforeImport=JSON.stringify(state),spriteCountBefore=state.sprites.length;
 importedResult=PixelImport.pixelate(new Uint8ClampedArray([255,0,0,255]),1,1,2);importedName='Test import';
