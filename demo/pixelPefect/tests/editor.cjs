@@ -39,6 +39,7 @@ module.exports = function editor(options = {}) {
     addEventListener(type, handler) { if (type === 'keydown') keyListeners.push(handler); }
   };
   const viewport = document.getElementById('canvasViewport');
+  Object.assign(document.getElementById('editor'), {width: 64, height: 64});
   viewport.getBoundingClientRect = () => ({left: 0, top: 0, width: viewport.clientWidth, height: viewport.clientHeight});
   document.getElementById('canvasWrap').parentElement = viewport;
   const sandbox = vm.createContext({

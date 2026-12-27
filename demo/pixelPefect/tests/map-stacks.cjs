@@ -32,17 +32,18 @@ $('grid').click();check($('gridOverlay').style.display==='none','Grid lines can 
 $('grid').click();check($('gridOverlay').style.display==='block','Grid lines can be restored');
 window.devicePixelRatio=1;setMode('sprite');
 $('canvasViewport').clientWidth=800;$('fit').click();
-// The mock canvas displays each sprite pixel at 7 CSS pixels.
+// A finger touching the screen while a pen is active must not take it over.
 for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
   let saves=0;projectPersistence=()=>saves++;
-  canvas.onpointerdown(touch(1,1));
+  const pen=x=>({...touch(1,x),pointerType:'pen'});
+  canvas.onpointerdown(pen(1));
   canvas.onpointerdown(touch(2,71));canvas.onpointermove(touch(2,78));
   check(pixels()[10]===null&&pixels()[11]===null,'A second finger must not draw');
-  canvas[end](touch(2,78));canvas.onpointermove(touch(1,15));
+  canvas[end](touch(2,78));canvas.onpointermove(pen(15));
   check(saves===0,'A second finger must not commit the stroke');
+  canvas.onpointerup(pen(15));canvas.onpointermove(pen(22));
   check(pixels()[0]===color&&pixels()[2]===color,end+' from another finger must not end the stroke');
-  canvas[end](touch(1,15));canvas.onpointermove(touch(1,22));
-  check(pixels()[3]===null,end+' from the active finger must end the stroke');
+  check(pixels()[3]===null,'Lifting the pen must end the stroke');
   check(history.length===1&&saves===1,'One history entry and one save per stroke');
   undo();check(pixels()[0]===null&&pixels()[2]===null,'Undo removes the entire stroke');
 }
@@ -57,16 +58,18 @@ $('confirmImage').onclick();check(state.sprites.length===spriteCountBefore+1,'Im
 check(current().layers[0].pixels.every(p=>p==='#ff0000'),'Imported pixels remain editable');
 check(valid(state),'Imported sprite validates and can be saved');undo();check(JSON.stringify(state)===beforeImport,'Undo removes imported sprite');setMode('map');
 
-state.map[0]=1; active=2; setTool('pencil');paint([0,0]);
+state.map[0]=1; active=2; setTool('pencil');beginStroke([0,0]).finish();
 check(state.map[0].join(',')==='1,2','Append over a legacy tile');
-paint([0,0]);check(state.map[0].join(',')==='1,2,2','Repeated clicks can stack the same sprite');
+beginStroke([0,0]).finish();check(state.map[0].join(',')==='1,2,2','Repeated clicks can stack the same sprite');
+const length=mapStack(state.map[1]).length+1;
 canvas.onpointerdown(touch(1,100));
-const length=state.map[1].length;
 canvas.onpointermove(touch(1,101));
 canvas.onpointermove(touch(1,160));
 canvas.onpointermove(touch(1,101));
+check(mapStack(state.map[1]).length===length-1,'Map previews do not change the project');
+canvas.onpointerup(touch(1,101));
 check(state.map[1].length===length,'Only one addition per cell during a gesture');
-canvas.onpointerup(touch(1,101));canvas.onpointerdown(touch(2,100));canvas.onpointerup(touch(2,100));
+canvas.onpointerdown(touch(2,100));canvas.onpointerup(touch(2,100));
 check(state.map[1].length===length+1,'New gesture allows another addition');
 const beforeClear=JSON.stringify(state);$('mapClear').onclick();
 canvas.onpointerdown(touch(3,100));canvas.onpointerup(touch(3,100));

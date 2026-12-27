@@ -132,6 +132,34 @@ button {touch-action:manipulation}
 }
 
 .icon {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#quickTools:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:8px}
+#quickTools button {
+  display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;
+  padding:4px 2px;min-height:47px;height:auto;font-size:10px;color:#b3bcae;background:#272b28;
+}
+#quickTools button[aria-pressed=true] {color:var(--lime);background:#333d2c;border-color:#80995e}
+#quickTools button:hover {border-color:var(--lime)}
+.canvas-meta {font:10px 'DM Sans',sans-serif;color:#95a18f;align-items:center;gap:5px}
+.canvas-meta>span:last-child {font-size:10px;letter-spacing:0}
+#canvasWrap.mirror-x:before, #canvasWrap.mirror-y:after {
+  content:'';position:absolute;pointer-events:none;z-index:1;filter:drop-shadow(0 0 1px #111);
+}
+#canvasWrap.mirror-x:before {inset:0 auto 0 50%;border-left:1px dashed var(--lime)}
+#canvasWrap.mirror-y:after {inset:50% 0 auto 0;border-top:1px dashed var(--lime)}
+#loupePreview {
+  position:fixed;top:0;left:0;z-index:12;pointer-events:none;overflow:hidden;
+  width:110px;height:110px;border-radius:16px;border:1px solid var(--lime);
+  background:#171b18;box-shadow:0 4px 20px #000a,0 0 0 3px #1b221c;
+}
+#loupeView {width:108px;height:108px}
+#loupePreview:after {
+  content:'';position:absolute;inset:48px;
+  outline:2px solid #fff;box-shadow:0 0 0 3px #141914,inset 0 0 0 1px #141914;
+}
+@media (max-width:760px) {
+  #quickTools:not([hidden]) {grid-column:1/-1;grid-template-columns:repeat(3,1fr);margin:0;padding:0 8px 8px;background:var(--panel)}
+  #quickTools button {flex-direction:row;min-height:44px;gap:6px;font-size:11px}
+}
 .workspace-top>div:first-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .actions,.workspace-bottom {flex-shrink:0}
 .canvas-area {flex:1 0 auto}
@@ -157,6 +185,8 @@ button {touch-action:manipulation}
   .focus-mode .left {display:flex;padding:12px;overflow:auto}
   .focus-mode .left .section-title, .focus-mode .palette-note {display:none}
   .focus-mode .tools {grid-template-columns:repeat(3,1fr);padding:0;gap:5px}
+  .focus-mode #quickTools:not([hidden]) {padding:0;margin-top:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .focus-mode #quickTools button {flex-direction:column;gap:3px;font-size:10px}
   .focus-mode .left .setting {display:block;order:0;padding:14px 0}
   .focus-mode .current {padding:0;margin:0 0 12px;justify-content:flex-start;order:0}
   .focus-mode .current>div {display:block}
@@ -167,9 +197,7 @@ button {touch-action:manipulation}
   .focus-mode #bottomHint {display:none}
 }
 @media (max-width:760px) and (orientation:portrait), (max-width:760px) and (min-height:521px) {
-  .focus-mode main {grid-template-rows:auto auto minmax(0,1fr) auto}
+  .focus-mode main {grid-template-rows:auto auto auto minmax(0,1fr) auto}
   .focus-mode :is(.left .setting,#palette) {display:none}
-  .focus-mode .canvas-area {grid-row:3}
-  .focus-mode main:has(#mapTools:not([hidden])) {grid-template-rows:auto auto auto minmax(0,1fr) auto}
-  .focus-mode main:has(#mapTools:not([hidden])) .canvas-area {grid-row:4}
+  .focus-mode .canvas-area {grid-row:4}
 }

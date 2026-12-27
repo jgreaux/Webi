@@ -5,8 +5,9 @@ try{const recovery=JSON.parse(localStorage.getItem('pixelatelier-recovery'));if(
 function rememberProject(){try{localStorage.setItem('pixelatelier-active-project',projectId);}catch{}}
 rememberProject();
 function projectStatus(message){$('saveState').textContent=message;}
-async function saveCurrentProject(){
-  finish();clearTimeout(projectSaveTimer);
+async function saveCurrentProject(finishStroke=true){
+  if(finishStroke)finish();
+  clearTimeout(projectSaveTimer);
   const id=projectId,content=JSON.stringify(state);
   projectStatus('Enregistrement…');
   try{await projectStore.save(id,JSON.parse(content));if(id===projectId&&content===JSON.stringify(state))projectStatus('Enregistré · '+projectStore.backend);}
@@ -15,8 +16,8 @@ async function saveCurrentProject(){
 projectPersistence=()=>{
   try{localStorage.setItem('pixelatelier-recovery',JSON.stringify({id:projectId,project:state}));}catch{}rememberProject();clearTimeout(projectSaveTimer);projectStatus('Brouillon local · en attente');
   projectSaveTimer=setTimeout(()=>{
-    // A new stroke may have started since this timer was set. Its finish() schedules the next save.
-    if(drawingPointer===null)saveCurrentProject().catch(()=>{});
+    // Drafts are outside state. Save the last completed edit even during a pinch.
+    saveCurrentProject(false).catch(()=>{});
   },700);
 };
 function activateProject(id,project){
