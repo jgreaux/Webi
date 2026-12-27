@@ -1,11 +1,13 @@
-const vm=require('vm'),fs=require('fs'),assert=require('assert');const elements=new Map();const context={clearRect(){},drawImage(){},fillRect(){},getImageData(){return {data:[169,198,91,255]}}};function el(){return {value:'',style:{},dataset:{},classList:{toggle(){},add(){},remove(){}},parentElement:{clientWidth:800},clientWidth:800,firstChild:{},children:[],getContext:()=>context,append(...a){this.children.push(...a)},replaceChildren(){this.children=[]},setAttribute(){},addEventListener(){},removeAttribute(){},getBoundingClientRect(){return {left:0,top:0,width:448,height:448}},setPointerCapture(){},showModal(){this.open=true},close(){this.open=false},click(){this.onclick?.()},toBlob(fn){fn({})}}}const document={getElementById(id){if(!elements.has(id))elements.set(id,el());return elements.get(id)},createElement:el,createTextNode:s=>s,querySelectorAll(){return []},addEventListener(){}};const sandbox={PixelImport:require('../dist/pixel-import.js'),document,localStorage:{getItem(){return null},setItem(){}},window:{},setTimeout(){},setInterval(){},clearInterval(){},Blob,URL:{createObjectURL(){return 'blob:x'},revokeObjectURL(){}},prompt(){},console};vm.createContext(sandbox);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../dist/app.js'),'utf8'),sandbox);vm.runInContext(`
+const vm = require('node:vm');
+const sandbox = require('./editor.cjs')();
+vm.runInContext(`
 function check(condition,message){if(!condition)throw Error(message);}
 function touch(pointerId,clientX){return {pointerId,pointerType:'touch',button:0,clientX,clientY:1,preventDefault(){}};}
 function checkGrid(cols,rows,width,height){
   const board=$('checkerboard'),grid=$('gridOverlay'),lines=[];
   const getContext=grid.getContext;
   grid.getContext=()=>({fillRect(...args){lines.push(args);}});
-  updateSize();grid.getContext=getContext;
+  grid.width=0;view.resize();grid.getContext=getContext;
   check(board.width===cols&&board.height===rows,'One checker square per editable cell');
   check(grid.width===width&&grid.height===height,'Grid follows the displayed canvas resolution');
   check(lines.length===cols+rows-2,'One line per internal boundary');
@@ -14,10 +16,13 @@ function checkGrid(cols,rows,width,height){
 }
 setMode('sprite');
 checkGrid(64,64,448,448);
-$('canvasWrap').parentElement.clientWidth=390;updateSize();
+$('canvasViewport').clientWidth=350;view.resize();
 checkGrid(64,64,350,350);
 const fittedWidth=$('canvasWrap').style.width;
-check($('zoomIn').disabled,'Zoom in stops at the available width');
+check(!$('zoomIn').disabled,'Zoom can exceed the available width');
+$('zoomIn').click();checkGrid(64,64,384,384);
+check($('canvasViewport').style.height==='350px','Zoom keeps the viewport height fixed');
+$('zoomOut').click();check($('canvasWrap').style.width===fittedWidth,'Zoom out stops at fit');
 $('zoomOut').click();
 checkGrid(64,64,320,320);
 check(parseFloat($('canvasWrap').style.width)<parseFloat(fittedWidth),'First tap must zoom out on narrow screens');
@@ -26,7 +31,7 @@ window.devicePixelRatio=2;setMode('animation');checkGrid(64,64,700,700);
 $('grid').click();check($('gridOverlay').style.display==='none','Grid lines can be hidden');
 $('grid').click();check($('gridOverlay').style.display==='block','Grid lines can be restored');
 window.devicePixelRatio=1;setMode('sprite');
-$('canvasWrap').parentElement.clientWidth=800;$('fit').click();
+$('canvasViewport').clientWidth=800;$('fit').click();
 // The mock canvas displays each sprite pixel at 7 CSS pixels.
 for(const end of ['onpointerup','onpointercancel','onlostpointercapture']){
   let saves=0;projectPersistence=()=>saves++;
